@@ -22,6 +22,10 @@ class Settings(BaseSettings):
     )
 
     database_path: Path = Path("data/agent.db")
+    # PostgreSQL DSN, e.g. postgresql://user:password@host:5432/db. It holds a
+    # password, so it is a SecretStr and has no default. Used by Alembic and the
+    # PostgreSQL checkpoint adapter; the API still uses database_path (see LLD).
+    database_url: SecretStr | None = None
     artifact_root: Path = Path("data/artifacts")
     # Bound to loopback by default: the API has no authentication yet.
     api_host: str = "127.0.0.1"
