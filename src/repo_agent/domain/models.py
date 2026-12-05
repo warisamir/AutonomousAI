@@ -27,11 +27,15 @@ class Checkpoint(BaseModel):
 
     @field_validator("payload")
     @classmethod
-    def _payload_must_be_json_serialisable(cls, value: dict[str, Any]) -> dict[str, Any]:
+    def _payload_must_be_json_serialisable(
+        cls, value: dict[str, Any]
+    ) -> dict[str, Any]:
         import json
 
         try:
             json.dumps(value)
         except (TypeError, ValueError) as exc:
-            raise ValueError(f"checkpoint payload is not JSON-serialisable: {exc}") from exc
+            raise ValueError(
+                f"checkpoint payload is not JSON-serialisable: {exc}"
+            ) from exc
         return value

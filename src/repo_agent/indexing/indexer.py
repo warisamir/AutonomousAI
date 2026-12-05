@@ -91,7 +91,9 @@ class _Collector(ast.NodeVisitor):
         self.imports.append(Import(module=module, line=node.lineno))
 
 
-def analyze_source(source: bytes) -> tuple[bool, tuple[Symbol, ...], tuple[Import, ...]]:
+def analyze_source(
+    source: bytes,
+) -> tuple[bool, tuple[Symbol, ...], tuple[Import, ...]]:
     """Return ``(has_syntax_errors, symbols, imports)`` for one module.
 
     Accepts bytes so Python's own encoding-declaration handling applies. A file
@@ -142,7 +144,9 @@ def discover_python_files(root: Path) -> list[_Job]:
                 if entry.is_dir(follow_symlinks=False):
                     if entry.name not in EXCLUDED_DIRS:
                         stack.append(Path(entry.path))
-                elif entry.is_file(follow_symlinks=False) and entry.name.endswith(".py"):
+                elif entry.is_file(follow_symlinks=False) and entry.name.endswith(
+                    ".py"
+                ):
                     rel = os.path.relpath(entry.path, root).replace(os.sep, "/")
                     jobs.append((entry.path, rel))
     jobs.sort(key=lambda job: job[1])

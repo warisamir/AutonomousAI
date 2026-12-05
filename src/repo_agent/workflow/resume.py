@@ -83,7 +83,9 @@ def plan_resume(
         and current_commit_sha != recorded_sha
     )
 
-    base = _base_fields(thread_id, latest, recorded_sha, current_commit_sha, commit_changed)
+    base = _base_fields(
+        thread_id, latest, recorded_sha, current_commit_sha, commit_changed
+    )
 
     if is_terminal(latest.stage):
         return ResumePlan(**base, action=ResumeAction.ALREADY_TERMINAL)
