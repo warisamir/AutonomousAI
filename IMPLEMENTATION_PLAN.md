@@ -37,8 +37,17 @@ Each milestone ends with: passing tests, a recorded checkpoint, and an updated s
 - Gates: `ruff check` and `mypy src` clean. Run record: `docs/test-runs/2026-12-06-m2.1-github-auth.md`.
 - Also fixed existing lint/type issues in Phase 1 code (`RepoIndex.schema_version`, `ResumePlan` kwargs typing, one `zip` → `pairwise`).
 
+#### Milestone M2.2 — Shallow clone and checkpoint (done, pending review)
+- `src/repo_agent/github/clone.py`: `git clone --depth 1 --single-branch --no-tags --no-recurse-submodules --template=` into `<workspace>/<thread_id>/repo`. Workspace is recreated on each run and checked to be inside the root.
+- Token sent only as an HTTP header via environment config (never in `.git/config` or the URL). Git runs with a minimal environment, global/system config ignored, and HTTPS-only protocol policy.
+- Checkpoints on `REPOSITORY_CLONE`: `IN_PROGRESS` before, then `COMPLETED` with the HEAD SHA, or `FAILED`. Inputs are validated before the first checkpoint, so a rejected request writes nothing. A crash mid-clone is recovered by the resume planner.
+- Bug found by tests and fixed: a failed clone that never created its directory made cleanup raise and hide the real error.
+- Tests: `tests/test_clone.py` (local bare repo over `file://`, opt-in only in tests). Full run: 87 passed, 1 skipped.
+- Gates: `ruff check` and `mypy src` clean. Run record: `docs/test-runs/2026-12-06-m2.2-clone.md`.
+- Requires git 2.32+.
+- Not tested against real GitHub: needs a real App installation.
+
 #### Remaining Phase 2 work
-- Shallow clone into an isolated workspace; checkpoint after clone.
 - Branch listing, commit SHA capture, issue read.
 - Webhook endpoint with HMAC-SHA256 signature verification, delivery-ID deduplication.
 
