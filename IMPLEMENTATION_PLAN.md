@@ -57,8 +57,18 @@ Each milestone ends with: passing tests, a recorded checkpoint, and an updated s
 - Gates: `ruff check` and `mypy src` clean. Run record: `docs/test-runs/2026-12-06-m2.3-github-client.md`.
 - Not tested against real GitHub.
 
+#### Milestone M2.4 — Webhook receiver (done, pending review)
+- `POST /api/v1/webhooks/github` in `src/repo_agent/api/app.py`. Verifies `X-Hub-Signature-256` (HMAC-SHA256, constant-time) before reading headers or recording anything.
+- Fails closed: with no `REPO_AGENT_GITHUB_WEBHOOK_SECRET`, every delivery gets 503.
+- Deduplication: `X-GitHub-Delivery` IDs are recorded in `webhook_deliveries` (same SQLite file, primary key with `INSERT OR IGNORE`). Redeliveries return 200 `duplicate`; the store holds one row per delivery, including under concurrent duplicates.
+- Payload is size-capped at 1 MiB (checked on Content-Length and while streaming). The body is never stored or acted on yet; only delivery ID, event name, and time are persisted.
+- Responses: 202 accepted, 200 duplicate, 400 malformed headers, 401 bad signature, 413 too large, 503 not configured. No response echoes the body, signature, or secret.
+- Tests: `tests/test_webhook.py` (30 tests). Includes restart persistence, 32-thread race, and a check that payload text never reaches disk (scans all DB files, including WAL).
+- Gates: `ruff check` and `mypy src` clean. Full run recorded in `docs/test-runs/2026-12-06-m2.4-webhook.md`.
+- Not tested against a real GitHub webhook delivery.
+
 #### Remaining Phase 2 work
-- Webhook endpoint with HMAC-SHA256 signature verification, delivery-ID deduplication.
+- Event handlers that act on deliveries (later phases). Nothing is triggered by a webhook yet.
 
 ### Phase 3 — Repository Intelligence
 - Tree-sitter indexing (Python first), file inventory, dependency edges, `RepositoryContext`.

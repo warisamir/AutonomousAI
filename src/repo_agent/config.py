@@ -9,7 +9,7 @@ from __future__ import annotations
 from functools import lru_cache
 from pathlib import Path
 
-from pydantic import field_validator
+from pydantic import SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -40,6 +40,8 @@ class Settings(BaseSettings):
     github_private_key_path: Path | None = None
     github_installation_id: int | None = None
     github_api_base_url: str = "https://api.github.com"
+    # Without this secret the webhook endpoint refuses every delivery (fail closed).
+    github_webhook_secret: SecretStr | None = None
 
     @field_validator("github_api_base_url")
     @classmethod
