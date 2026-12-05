@@ -88,7 +88,8 @@ class _Collector(ast.NodeVisitor):
 
     def visit_ImportFrom(self, node: ast.ImportFrom) -> None:
         module = "." * (node.level or 0) + (node.module or "")
-        self.imports.append(Import(module=module, line=node.lineno))
+        names = tuple(alias.name for alias in node.names if alias.name != "*")
+        self.imports.append(Import(module=module, line=node.lineno, names=names))
 
 
 def analyze_source(

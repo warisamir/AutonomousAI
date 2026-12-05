@@ -25,6 +25,14 @@ Each milestone ends with: passing tests, a recorded checkpoint, and an updated s
 - Not yet: `.gitignore` honouring (planned with the Phase 2 clone step), tree-sitter for non-Python languages.
 - Rust: explicitly deferred until profiling justifies it (see discussion; not built).
 
+#### Milestone M3.2 — Dependency graph (done, pending review)
+- `src/repo_agent/indexing/dependencies.py`: pure function `build_dependency_graph(RepoIndex) -> DependencyGraph`. Reads no files and runs no code.
+- Resolves absolute and relative imports to repo-relative files, including package `__init__.py` and `from pkg import submodule`. Unresolved absolute imports are reported as external top-level names. Imports that climb above the root are dropped.
+- Import root is the repository root, or `src/` when present. Assumptions are stated in the module docstring.
+- `Import.names` added; `INDEX_SCHEMA_VERSION` bumped to 2. Nothing is persisted yet.
+- Tests: `tests/test_dependencies.py`. Full suite 156 passed, 1 skipped (Windows symlink test). Ruff, format, and mypy clean.
+- Not yet: `.gitignore` honouring, non-Python languages, and resolution for `src/`-less layouts with several roots.
+
 ### Phase 2 — GitHub Integration
 
 #### Milestone M2.1 — GitHub App authentication (done, reviewed and approved)

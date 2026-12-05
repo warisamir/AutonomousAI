@@ -12,7 +12,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-INDEX_SCHEMA_VERSION: Literal[1] = 1
+# Version 2 added Import.names and the dependency graph models.
+INDEX_SCHEMA_VERSION: Literal[2] = 2
 
 
 class Symbol(BaseModel):
@@ -32,6 +33,27 @@ class Import(BaseModel):
     # For "from .pkg import x" this is ".pkg"; for "import os.path" it is "os.path".
     module: str
     line: int = Field(ge=1)
+    # Names bound by "from ... import a, b" (empty for plain imports; "*" excluded).
+    names: tuple[str, ...] = ()
+
+
+class DependencyEdge(BaseModel):
+    """One import in ``source`` that resolves to a file inside the repository."""
+
+    model_config = ConfigDict(frozen=True)
+
+    source: str
+    target: str
+    module: str
+    line: int = Field(ge=1)
+
+
+class DependencyGraph(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    edges: tuple[DependencyEdge, ...] = ()
+    # Top-level names of imports that do not resolve inside the repository.
+    external_modules: tuple[str, ...] = ()
 
 
 class FileIndex(BaseModel):
@@ -54,7 +76,7 @@ class SkippedFile(BaseModel):
 class RepoIndex(BaseModel):
     model_config = ConfigDict(frozen=True)
 
-    schema_version: Literal[1] = INDEX_SCHEMA_VERSION
+    schema_version: Literal[2] = INDEX_SCHEMA_VERSION
     root_name: str
     files: tuple[FileIndex, ...] = ()
     skipped: tuple[SkippedFile, ...] = ()
