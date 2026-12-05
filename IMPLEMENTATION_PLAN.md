@@ -47,8 +47,17 @@ Each milestone ends with: passing tests, a recorded checkpoint, and an updated s
 - Requires git 2.32+.
 - Not tested against real GitHub: needs a real App installation.
 
+#### Milestone M2.3 — Branch listing, branch SHA, issue read (done, pending review)
+- `src/repo_agent/github/client.py`: read-only REST client. `list_branches` (paginated), `get_branch_sha`, `get_issue` (rejects pull requests).
+- Token sent only to the configured API host. Pagination links to any other host are refused, so the token never leaves it.
+- Pagination is capped at 20 pages. Exceeding the cap is an error, never a silent truncation.
+- Branch names are validated and URL-encoded. Issue bodies are stored verbatim as untrusted data.
+- Errors carry HTTP status only.
+- Tests: `tests/test_github_client.py` (17 tests, MockTransport). Full run: 104 passed, 1 skipped.
+- Gates: `ruff check` and `mypy src` clean. Run record: `docs/test-runs/2026-12-06-m2.3-github-client.md`.
+- Not tested against real GitHub.
+
 #### Remaining Phase 2 work
-- Branch listing, commit SHA capture, issue read.
 - Webhook endpoint with HMAC-SHA256 signature verification, delivery-ID deduplication.
 
 ### Phase 3 — Repository Intelligence

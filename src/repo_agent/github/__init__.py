@@ -10,6 +10,7 @@ from repo_agent.github.auth import (
     build_app_jwt,
     load_app_credentials,
 )
+from repo_agent.github.client import BranchInfo, GitHubAPIError, GitHubClient, IssueInfo
 from repo_agent.github.clone import (
     CloneError,
     CloneResult,
@@ -19,12 +20,16 @@ from repo_agent.github.clone import (
 
 __all__ = [
     "AppCredentials",
+    "BranchInfo",
     "CloneError",
     "CloneResult",
+    "GitHubAPIError",
     "GitHubAuthError",
+    "GitHubClient",
     "GitHubConfigError",
     "InstallationToken",
     "InstallationTokenProvider",
+    "IssueInfo",
     "TokenSource",
     "build_app_jwt",
     "clone_and_checkpoint",
