@@ -29,24 +29,24 @@ class DeliveryLog:
     def __init__(self, path: Path) -> None:
         self._path = path
         path.parent.mkdir(parents=True, exist_ok=True)
-        with closing(self._connect()) as conn:
-            conn.executescript(_SCHEMA)
+        with closing(self._connect()) as connection:
+            connection.executescript(_SCHEMA)
 
     @property
     def path(self) -> Path:
         return self._path
 
     def _connect(self) -> sqlite3.Connection:
-        conn = sqlite3.connect(self._path, timeout=30, isolation_level=None)
-        conn.execute("PRAGMA journal_mode = WAL")
-        return conn
+        connection = sqlite3.connect(self._path, timeout=30, isolation_level=None)
+        connection.execute("PRAGMA journal_mode = WAL")
+        return connection
 
     def record(self, delivery_id: str, event: str) -> bool:
         """Store the delivery. Returns True if new, False if it was already seen."""
-        with closing(self._connect()) as conn:
-            cursor = conn.execute(
+        with closing(self._connect()) as connection:
+            insert_cursor = connection.execute(
                 "INSERT OR IGNORE INTO webhook_deliveries "
                 "(delivery_id, event, received_at) VALUES (?, ?, ?)",
                 (delivery_id, event, datetime.now(UTC).isoformat()),
             )
-            return cursor.rowcount == 1
+            return insert_cursor.rowcount == 1

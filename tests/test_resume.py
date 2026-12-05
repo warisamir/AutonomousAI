@@ -36,7 +36,9 @@ def test_crash_mid_stage_reruns_that_stage_after_restart(db_path: Path) -> None:
     assert plan.halt_reason is None
 
 
-def test_completed_stage_advances_without_repeating_work(store: SQLiteCheckpointStore) -> None:
+def test_completed_stage_advances_without_repeating_work(
+    store: SQLiteCheckpointStore,
+) -> None:
     store.append("t", S.START, DONE)
     store.append("t", S.REPOSITORY_CONNECT, DONE)
     plan = plan_resume(store, "t")
@@ -58,7 +60,9 @@ def test_review_stage_exposes_all_legal_branches(store: SQLiteCheckpointStore) -
     }
 
 
-def test_changed_base_commit_halts_before_source_modification(store: SQLiteCheckpointStore) -> None:
+def test_changed_base_commit_halts_before_source_modification(
+    store: SQLiteCheckpointStore,
+) -> None:
     store.append("t", S.SOLUTION_FEASIBILITY, DONE, commit_sha=SHA_A)
     plan = plan_resume(store, "t", current_commit_sha=SHA_B)
 

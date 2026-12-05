@@ -79,18 +79,18 @@ def create_app(
                 status_code=503, detail="webhook receiver not configured"
             )
 
-        declared = request.headers.get("content-length")
+        declared_length = request.headers.get("content-length")
         if (
-            declared is not None
-            and declared.isdigit()
-            and int(declared) > MAX_WEBHOOK_BYTES
+            declared_length is not None
+            and declared_length.isdigit()
+            and int(declared_length) > MAX_WEBHOOK_BYTES
         ):
             raise HTTPException(status_code=413, detail="payload too large")
         chunks: list[bytes] = []
-        total = 0
+        bytes_received = 0
         async for chunk in request.stream():
-            total += len(chunk)
-            if total > MAX_WEBHOOK_BYTES:
+            bytes_received += len(chunk)
+            if bytes_received > MAX_WEBHOOK_BYTES:
                 raise HTTPException(status_code=413, detail="payload too large")
             chunks.append(chunk)
         body = b"".join(chunks)

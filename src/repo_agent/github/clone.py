@@ -215,18 +215,20 @@ def clone_repository(
     ]
 
     try:
-        cloned = _run_git(clone_args, cwd=target.parent, env=env)
-        if cloned.returncode != 0:
-            raise CloneError(f"git clone failed with exit code {cloned.returncode}")
-        head = _run_git(["rev-parse", "HEAD"], cwd=target, env=env)
-        sha = head.stdout.strip()
-        if head.returncode != 0 or _SHA_RE.match(sha) is None:
+        clone_result = _run_git(clone_args, cwd=target.parent, env=env)
+        if clone_result.returncode != 0:
+            raise CloneError(
+                f"git clone failed with exit code {clone_result.returncode}"
+            )
+        head_result = _run_git(["rev-parse", "HEAD"], cwd=target, env=env)
+        head_sha = head_result.stdout.strip()
+        if head_result.returncode != 0 or _SHA_RE.match(head_sha) is None:
             raise CloneError("could not read the HEAD commit")
     except CloneError:
         _remove_tree(target)
         raise
 
-    return CloneResult(workspace=target, commit_sha=sha, ref=ref)
+    return CloneResult(workspace=target, commit_sha=head_sha, ref=ref)
 
 
 def clone_and_checkpoint(

@@ -65,7 +65,7 @@ def test_list_branches_follows_pagination_links() -> None:
 
     branches = _client(handler).list_branches("acme/widgets")
 
-    assert [b.name for b in branches] == ["main", "dev"]
+    assert [branch.name for branch in branches] == ["main", "dev"]
     assert branches[0].protected is True
     assert branches[1].commit_sha == SHA2
     assert len(seen) == 2

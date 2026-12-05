@@ -33,12 +33,14 @@ def test_timeline_returns_checkpoints_in_order(store: SQLiteCheckpointStore) -> 
     )
 
     body = _client(store).get("/api/v1/analyses/run-1/timeline").json()
-    assert [item["sequence"] for item in body] == [1, 2]
+    assert [checkpoint_json["sequence"] for checkpoint_json in body] == [1, 2]
     assert body[1]["commit_sha"] == SHA_A
     assert body[1]["stage"] == "REPOSITORY_CLONE"
 
 
-def test_invalid_thread_id_is_rejected_by_validation(store: SQLiteCheckpointStore) -> None:
+def test_invalid_thread_id_is_rejected_by_validation(
+    store: SQLiteCheckpointStore,
+) -> None:
     response = _client(store).get("/api/v1/analyses/bad.id%20here/timeline")
     assert response.status_code == 422
 

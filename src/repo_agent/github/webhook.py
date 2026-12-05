@@ -26,12 +26,14 @@ def verify_signature(
     """Return True only if the header is the HMAC-SHA256 of ``body`` under ``secret``."""
     if not signature_header or not signature_header.startswith(SIGNATURE_PREFIX):
         return False
-    received = signature_header[len(SIGNATURE_PREFIX) :]
-    expected = hmac.new(
+    received_signature = signature_header[len(SIGNATURE_PREFIX) :]
+    expected_signature = hmac.new(
         secret.get_secret_value().encode("utf-8"), body, hashlib.sha256
     ).hexdigest()
     # Compare bytes so that arbitrary header text (including non-ASCII) cannot raise.
-    return hmac.compare_digest(expected.encode("ascii"), received.encode("utf-8"))
+    return hmac.compare_digest(
+        expected_signature.encode("ascii"), received_signature.encode("utf-8")
+    )
 
 
 def is_valid_delivery_id(value: str) -> bool:

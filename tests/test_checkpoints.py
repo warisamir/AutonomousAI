@@ -25,7 +25,7 @@ def test_history_is_ordered_and_latest_is_last(store: SQLiteCheckpointStore) -> 
     store.append("t", WorkflowStage.REPOSITORY_CONNECT, IP)
 
     history = store.history("t")
-    assert [c.sequence for c in history] == [1, 2]
+    assert [checkpoint.sequence for checkpoint in history] == [1, 2]
     assert store.latest("t") == history[-1]
     assert store.latest("missing") is None
     assert store.history("missing") == []
@@ -60,7 +60,9 @@ def test_state_survives_reopening_the_database(db_path: Path) -> None:
     assert reopened.append("t", WorkflowStage.REPOSITORY_CLONE, DONE).sequence == 3
 
 
-def test_invalid_payload_is_rejected_and_nothing_is_written(store: SQLiteCheckpointStore) -> None:
+def test_invalid_payload_is_rejected_and_nothing_is_written(
+    store: SQLiteCheckpointStore,
+) -> None:
     with pytest.raises(pydantic.ValidationError, match="JSON-serialisable"):
         store.append("t", WorkflowStage.START, DONE, payload={"bad": object()})
     assert store.history("t") == []
@@ -80,7 +82,9 @@ def test_invalid_thread_id_is_rejected(store: SQLiteCheckpointStore) -> None:
     assert store.history("../escape") == []
 
 
-def test_concurrent_appends_never_duplicate_sequences(store: SQLiteCheckpointStore) -> None:
+def test_concurrent_appends_never_duplicate_sequences(
+    store: SQLiteCheckpointStore,
+) -> None:
     def write(_: int) -> int:
         return store.append("shared", WorkflowStage.SCAN_REPOSITORY, IP).sequence
 
@@ -88,4 +92,6 @@ def test_concurrent_appends_never_duplicate_sequences(store: SQLiteCheckpointSto
         sequences = list(pool.map(write, range(40)))
 
     assert sorted(sequences) == list(range(1, 41))
-    assert [c.sequence for c in store.history("shared")] == list(range(1, 41))
+    assert [checkpoint.sequence for checkpoint in store.history("shared")] == list(
+        range(1, 41)
+    )

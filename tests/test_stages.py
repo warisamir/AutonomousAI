@@ -69,7 +69,9 @@ def test_failed_gate_leads_to_blocker_not_pr() -> None:
         (S.INDEPENDENT_REVIEW, S.CREATE_PR),  # cannot publish without gates
     ],
 )
-def test_illegal_jumps_are_rejected(current: WorkflowStage, target: WorkflowStage) -> None:
+def test_illegal_jumps_are_rejected(
+    current: WorkflowStage, target: WorkflowStage
+) -> None:
     with pytest.raises(InvalidTransitionError):
         validate_transition(current, target)
 

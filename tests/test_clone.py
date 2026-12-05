@@ -214,7 +214,7 @@ def test_successful_clone_writes_started_then_completed(
     )
 
     history = store.history("t1")
-    assert [(cp.stage, cp.status) for cp in history] == [
+    assert [(checkpoint.stage, checkpoint.status) for checkpoint in history] == [
         (WorkflowStage.REPOSITORY_CLONE, ExecutionStatus.IN_PROGRESS),
         (WorkflowStage.REPOSITORY_CLONE, ExecutionStatus.COMPLETED),
     ]

@@ -109,9 +109,9 @@ def analyze_source(
     return False, tuple(collector.symbols), tuple(collector.imports)
 
 
-def _index_one(job: _Job, max_file_bytes: int) -> FileIndex | SkippedFile:
+def _index_one(file_job: _Job, max_file_bytes: int) -> FileIndex | SkippedFile:
     """Index a single file. Top-level so it can be pickled for the process pool."""
-    abs_path, rel_path = job
+    abs_path, rel_path = file_job
     try:
         size = os.stat(abs_path).st_size
     except OSError as exc:
@@ -119,11 +119,11 @@ def _index_one(job: _Job, max_file_bytes: int) -> FileIndex | SkippedFile:
     if size > max_file_bytes:
         return SkippedFile(path=rel_path, reason=f"larger than {max_file_bytes} bytes")
     try:
-        raw = Path(abs_path).read_bytes()
+        source_bytes = Path(abs_path).read_bytes()
     except OSError as exc:
         return SkippedFile(path=rel_path, reason=f"read failed: {type(exc).__name__}")
 
-    has_errors, symbols, imports = analyze_source(raw)
+    has_errors, symbols, imports = analyze_source(source_bytes)
     return FileIndex(
         path=rel_path,
         size_bytes=size,
@@ -147,9 +147,11 @@ def discover_python_files(root: Path) -> list[_Job]:
                 elif entry.is_file(follow_symlinks=False) and entry.name.endswith(
                     ".py"
                 ):
-                    rel = os.path.relpath(entry.path, root).replace(os.sep, "/")
-                    jobs.append((entry.path, rel))
-    jobs.sort(key=lambda job: job[1])
+                    relative_path = os.path.relpath(entry.path, root).replace(
+                        os.sep, "/"
+                    )
+                    jobs.append((entry.path, relative_path))
+    jobs.sort(key=lambda file_job: file_job[1])
     return jobs
 
 
@@ -192,7 +194,7 @@ def _run_jobs(
     worker_fn = partial(_index_one, max_file_bytes=max_file_bytes)
 
     if worker_count <= 1 or len(jobs) < parallel_threshold:
-        return [worker_fn(job) for job in jobs]
+        return [worker_fn(file_job) for file_job in jobs]
 
     chunksize = max(1, len(jobs) // (worker_count * 4))
     with ProcessPoolExecutor(max_workers=worker_count) as pool:

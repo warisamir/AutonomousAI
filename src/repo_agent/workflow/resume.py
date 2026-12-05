@@ -64,7 +64,11 @@ def plan_resume(
     """
     history = store.history(thread_id)
     recorded_sha = next(
-        (cp.commit_sha for cp in reversed(history) if cp.commit_sha is not None),
+        (
+            checkpoint.commit_sha
+            for checkpoint in reversed(history)
+            if checkpoint.commit_sha is not None
+        ),
         None,
     )
 
@@ -83,36 +87,36 @@ def plan_resume(
         and current_commit_sha != recorded_sha
     )
 
-    base = _base_fields(
+    base_fields = _base_fields(
         thread_id, latest, recorded_sha, current_commit_sha, commit_changed
     )
 
     if is_terminal(latest.stage):
-        return ResumePlan(**base, action=ResumeAction.ALREADY_TERMINAL)
+        return ResumePlan(**base_fields, action=ResumeAction.ALREADY_TERMINAL)
 
     if latest.status is ExecutionStatus.FAILED:
         return ResumePlan(
-            **base,
+            **base_fields,
             action=ResumeAction.HALT,
             halt_reason=f"last stage {latest.stage.value} failed; manual decision required",
         )
 
     if latest.status is ExecutionStatus.IN_PROGRESS:
         candidates = [latest.stage]
-        rerun: WorkflowStage | None = latest.stage
+        stage_to_rerun: WorkflowStage | None = latest.stage
         action = ResumeAction.RERUN_STAGE
     else:
         candidates = sorted(_forward_candidates(latest.stage))
-        rerun = None
+        stage_to_rerun = None
         action = ResumeAction.ADVANCE
 
     # Source-modifying work must never run against a base commit that changed.
     touches_source = bool(SOURCE_MODIFYING_STAGES & set(candidates))
     if commit_changed and touches_source:
         return ResumePlan(
-            **base,
+            **base_fields,
             action=ResumeAction.HALT,
-            rerun_stage=rerun,
+            rerun_stage=stage_to_rerun,
             next_candidates=candidates,
             halt_reason=(
                 f"base commit changed from {recorded_sha} to {current_commit_sha}; "
@@ -121,9 +125,9 @@ def plan_resume(
         )
 
     return ResumePlan(
-        **base,
+        **base_fields,
         action=action,
-        rerun_stage=rerun,
+        rerun_stage=stage_to_rerun,
         next_candidates=candidates,
     )
 

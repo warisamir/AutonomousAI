@@ -65,4 +65,4 @@ class RepoIndex(BaseModel):
 
     @property
     def symbol_count(self) -> int:
-        return sum(len(f.symbols) for f in self.files)
+        return sum(len(file_index.symbols) for file_index in self.files)

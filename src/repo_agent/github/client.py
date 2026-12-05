@@ -6,7 +6,7 @@ Safety properties:
   to that same host, so the token never leaves it.
 - Pagination is capped. Hitting the cap is an error, never a silently
   truncated result.
-- Issue and branch text is returned as data. Nothing in it is interpreted as an
+- Issue and branch text is returned as response_json. Nothing in it is interpreted as an
   instruction.
 - Errors carry the HTTP status and never the response body.
 """
@@ -90,12 +90,12 @@ class GitHubClient:
         path = f"repos/{owner}/{repo}/branches"
         items = self._get_all_pages(path, params={"per_page": PER_PAGE})
         branches: list[BranchInfo] = []
-        for item in items:
+        for raw_item in items:
             branches.append(
                 BranchInfo(
-                    name=str(item["name"]),
-                    commit_sha=str(item["commit"]["sha"]),
-                    protected=bool(item.get("protected", False)),
+                    name=str(raw_item["name"]),
+                    commit_sha=str(raw_item["commit"]["sha"]),
+                    protected=bool(raw_item.get("protected", False)),
                 )
             )
         return tuple(branches)
@@ -105,17 +105,17 @@ class GitHubClient:
         if _BRANCH_RE.match(branch) is None or ".." in branch:
             raise ValueError("invalid branch name")
         encoded = quote(branch, safe="")
-        data = self._get_json(f"repos/{owner}/{repo}/branches/{encoded}")
-        return str(data["commit"]["sha"])
+        response_json = self._get_json(f"repos/{owner}/{repo}/branches/{encoded}")
+        return str(response_json["commit"]["sha"])
 
     def get_issue(self, full_name: str, number: int) -> IssueInfo:
         owner, repo = parse_full_name(full_name)
         if number < 1:
             raise ValueError("issue number must be positive")
-        data = self._get_json(f"repos/{owner}/{repo}/issues/{number}")
-        if "pull_request" in data:
+        response_json = self._get_json(f"repos/{owner}/{repo}/issues/{number}")
+        if "pull_request" in response_json:
             raise GitHubAPIError("number refers to a pull request, not an issue")
-        return _issue_from_json(data)
+        return _issue_from_json(response_json)
 
     # ----- internals --------------------------------------------------------
 
@@ -126,25 +126,27 @@ class GitHubClient:
 
     def _get_json(self, path: str) -> dict[str, Any]:
         response = self._request(urljoin(self._base, path), params=None)
-        data = response.json()
-        if not isinstance(data, dict):
+        response_json = response.json()
+        if not isinstance(response_json, dict):
             raise GitHubAPIError("unexpected response shape")
-        return data
+        return response_json
 
     def _get_all_pages(self, path: str, params: dict[str, Any]) -> list[dict[str, Any]]:
         url: str | None = urljoin(self._base, path)
-        query: dict[str, Any] | None = params
+        query_params: dict[str, Any] | None = params
         results: list[dict[str, Any]] = []
         for _ in range(self._max_pages):
             if url is None:
                 return results
-            response = self._request(url, params=query)
-            page = response.json()
-            if not isinstance(page, list):
+            response = self._request(url, params=query_params)
+            page_items = response.json()
+            if not isinstance(page_items, list):
                 raise GitHubAPIError("unexpected response shape")
-            results.extend(item for item in page if isinstance(item, dict))
-            # Follow-up pages carry their query inside the link itself.
-            query = None
+            results.extend(
+                raw_item for raw_item in page_items if isinstance(raw_item, dict)
+            )
+            # Follow-up pages carry their query_params inside the link itself.
+            query_params = None
             url = response.links.get("next", {}).get("url")
             if url is not None and not url.startswith(self._base):
                 raise GitHubAPIError("pagination link points outside the API host")
@@ -164,22 +166,24 @@ class GitHubClient:
         return response
 
 
-def _issue_from_json(data: dict[str, Any]) -> IssueInfo:
+def _issue_from_json(response_json: dict[str, Any]) -> IssueInfo:
     try:
-        author = data.get("user")
+        author = response_json.get("user")
         return IssueInfo(
-            number=int(data["number"]),
-            title=str(data["title"]),
-            body=None if data.get("body") is None else str(data["body"]),
-            state=str(data["state"]),
+            number=int(response_json["number"]),
+            title=str(response_json["title"]),
+            body=None
+            if response_json.get("body") is None
+            else str(response_json["body"]),
+            state=str(response_json["state"]),
             author_login=None if not isinstance(author, dict) else author.get("login"),
             labels=tuple(
-                str(label["name"])
-                for label in data.get("labels", [])
-                if isinstance(label, dict)
+                str(label_json["name"])
+                for label_json in response_json.get("labels", [])
+                if isinstance(label_json, dict)
             ),
-            created_at=datetime.fromisoformat(str(data["created_at"])),
-            updated_at=datetime.fromisoformat(str(data["updated_at"])),
+            created_at=datetime.fromisoformat(str(response_json["created_at"])),
+            updated_at=datetime.fromisoformat(str(response_json["updated_at"])),
         )
     except (KeyError, TypeError, ValueError) as exc:
         raise GitHubAPIError(

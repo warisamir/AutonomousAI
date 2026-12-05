@@ -93,10 +93,10 @@ def load_app_credentials(app_id: str | None, key_path: Path | None) -> AppCreden
 
 def build_app_jwt(credentials: AppCredentials, now: datetime) -> str:
     """Create an RS256 JWT identifying the GitHub App at time ``now``."""
-    issued = now - JWT_BACKDATE
+    issued_at = now - JWT_BACKDATE
     payload = {
-        "iat": int(issued.timestamp()),
-        "exp": int((issued + JWT_LIFETIME).timestamp()),
+        "iat": int(issued_at.timestamp()),
+        "exp": int((issued_at + JWT_LIFETIME).timestamp()),
         "iss": credentials.app_id,
     }
     try:
@@ -133,7 +133,7 @@ class InstallationTokenProvider:
         self._clock = clock
         self._margin = refresh_margin
         self._lock = threading.Lock()
-        self._cached: InstallationToken | None = None
+        self._cached_token: InstallationToken | None = None
         self._client = httpx.Client(
             base_url=require_https_url(base_url),
             timeout=timeout,
@@ -149,9 +149,11 @@ class InstallationTokenProvider:
         """Return a valid installation token, refreshing it near expiry."""
         with self._lock:
             now = self._clock()
-            if self._cached is None or not self._cached.is_fresh(now, self._margin):
-                self._cached = self._fetch(now)
-            return self._cached.token
+            if self._cached_token is None or not self._cached_token.is_fresh(
+                now, self._margin
+            ):
+                self._cached_token = self._fetch(now)
+            return self._cached_token.token
 
     def close(self) -> None:
         self._client.close()
@@ -174,9 +176,9 @@ class InstallationTokenProvider:
                 f"installation token request returned HTTP {response.status_code}"
             )
         try:
-            body = response.json()
-            token = body["token"]
-            expires_raw = body["expires_at"]
+            response_json = response.json()
+            token = response_json["token"]
+            expires_raw = response_json["expires_at"]
             if not isinstance(token, str):
                 raise TypeError("token is not a string")
             expires_at = datetime.fromisoformat(str(expires_raw))
