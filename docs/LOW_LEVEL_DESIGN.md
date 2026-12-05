@@ -21,12 +21,19 @@ src/repo_agent/
     sqlite.py               connect(), initialise(): connection and schema setup.
     sqlite_checkpoints.py   SQLiteCheckpointStore (append-only).
     webhook_deliveries.py   DeliveryLog (dedup by X-GitHub-Delivery).
+  process.py                Shared process boundary: argument lists only, env allow-list,
+                            closed stdin, timeout. Every external program goes here.
+  analysis/                 Static analysis (ruff, bandit, mypy).
+    findings.py             Finding model; path normalisation (repo-relative only).
+    parsers.py              Pure parsers: ruff JSON, bandit JSON, mypy JSON lines.
+    runner.py               run_analysis(): tools run with python -P, isolated
+                            config, scratch caches, no repository code executed.
   github/                   GitHub adapters.
     http.py                 build_api_client(): API version, media type, User-Agent, HTTPS.
     auth.py                 App JWT, InstallationTokenProvider (TokenSource port).
     client.py               GitHubClient: read-only branches, branch SHA, issues.
-    git_runner.py           The only module that starts git: env allow-list,
-                            token header, subprocess, read-only-safe rmtree.
+    git_runner.py           git-specific rules on top of process.py: token header,
+                            git config isolation, read-only-safe rmtree.
     clone.py                CloneRequest (validated once), clone_repository,
                             clone_and_checkpoint (stage adapter).
     webhook.py              HMAC verification, header validation, size cap.
@@ -254,7 +261,11 @@ composition root (`create_app`) and pass it down.
 | Token never in URL, `.git/config`, or logs; sent as an HTTP header | `git_runner.build_git_env` |
 | Git runs with no global or system config, no templates, no prompts | `git_runner.build_git_env` |
 | Git protocol allow-list (`GIT_ALLOW_PROTOCOL`) | `git_runner`, enforced by git |
-| Environment allow-list; `REPO_AGENT_*` secrets withheld from git | `git_runner._PASSTHROUGH_ENV` |
+| Environment allow-list; `REPO_AGENT_*` secrets withheld from every child process | `process.PASSTHROUGH_ENV` |
+| Analysis runs with `python -P`, so a planted module in the repo is not imported | `analysis/runner.py` |
+| Analysis ignores repository config (ruff `--isolated`, neutral mypy config, no plugins) | `analysis/runner.py` |
+| Analysis writes no caches into the repository | `analysis/runner.py` (scratch dir) |
+| Findings keep only repo-relative paths; out-of-tree paths are dropped | `analysis/findings.normalise_path` |
 | Clone never executes repository code | `clone.py` (no hooks, no submodules) |
 | Constant-time signature comparison over raw bytes | `github/webhook.py` |
 | Webhook fails closed without a secret | `api/app.py` |
@@ -274,7 +285,7 @@ composition root (`create_app`) and pass it down.
 - **Security tests** assert negative behaviour: unsafe names rejected, tokens
   absent from disk and reprs, git refuses the file transport under HTTPS policy.
 - **Gates:** `ruff format --check`, `ruff check`, `mypy src`, `pytest -q`.
-  Current result: 166 passed, 2 skipped (Windows symlink tests).
+  Current result: 193 passed, 2 skipped (Windows symlink tests).
 
 ## 12. Design decisions
 
@@ -283,7 +294,8 @@ composition root (`create_app`) and pass it down.
 | Ports at the boundary, not inheritance | Stores and token sources swap in tests without network or database |
 | Frozen Pydantic models for outputs, frozen dataclasses for requests | Snapshots cannot be mutated after validation |
 | Validate in `__post_init__` for requests | One rule set, raised before side effects |
-| Single git process boundary (`git_runner`) | Safety properties live in one file |
+| One process boundary (`process.py`), with git and analysis building on it | Safety rules are written once and cannot drift per tool |
+| `python -P` rather than `-I` for analysis | `-I` also disables user site-packages, which is where the tools are installed here |
 | Single HTTP client factory (`github/http.py`) | Headers and HTTPS check cannot drift between adapters |
 | Per-call SQLite connections, WAL set once | Thread-safe use without shared connection state; no per-connection pragma cost |
 | `initialise()` runs schema and WAL once | Removes a pragma round trip from every connection |
@@ -319,3 +331,7 @@ so it is not changed here.
    but not checked at startup.
 7. **Origin sync.** `origin/main` has an older commit with an attribution line.
    A force-push needs the user's explicit approval.
+8. **Analysis output is unbounded.** `run_analysis` keeps the whole tool stdout in
+   memory. A size cap is needed before scanning large or hostile repositories.
+9. **Analysis is not yet wired into the workflow.** No checkpoint or API stage
+   calls `run_analysis`, and findings are not persisted.

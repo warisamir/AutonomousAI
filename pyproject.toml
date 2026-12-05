@@ -23,6 +23,7 @@ dev = [
     "pytest==9.1.1",
     "ruff==0.17.6",
     "mypy==2.1.0",
+    "bandit==1.9.2",
 ]
 
 [tool.setuptools.packages.find]

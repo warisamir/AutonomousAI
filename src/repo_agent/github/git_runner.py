@@ -1,13 +1,12 @@
-"""Process boundary for running git: the only module that starts a git process.
+"""git-specific process rules, built on the shared process boundary.
 
-Everything that reaches git passes through here, so the safety rules are
-enforced in one place:
-- An argument list is passed to ``subprocess`` (never a shell).
-- Only allow-listed environment variables are inherited. Repository secrets
-  (``REPO_AGENT_*``) and the user's global git config are withheld.
+The generic rules (argument lists, environment allow-list, timeout, no stdin)
+live in ``repo_agent.process``. This module adds what only git needs:
 - The installation token travels only as an HTTP header, through
   ``GIT_CONFIG_COUNT``/``KEY``/``VALUE``. It is never written to disk.
+- The user's global and system git config is ignored.
 - Clone templates (which can install hooks) and interactive prompts are disabled.
+- Protocols are restricted with ``GIT_ALLOW_PROTOCOL``.
 
 Requires git 2.32 or newer (``GIT_CONFIG_GLOBAL``).
 """
@@ -26,27 +25,9 @@ from typing import Any
 
 from pydantic import SecretStr
 
-GIT_TIMEOUT_SECONDS = 300
+from repo_agent.process import ProcessError, base_env, run_process
 
-# Only these variables reach git. Everything else, including REPO_AGENT_* secrets,
-# is withheld from the child process.
-_PASSTHROUGH_ENV = frozenset(
-    {
-        "PATH",
-        "PATHEXT",
-        "SYSTEMROOT",
-        "SYSTEMDRIVE",
-        "USERPROFILE",
-        "HOME",
-        "HOMEDRIVE",
-        "HOMEPATH",
-        "TEMP",
-        "TMP",
-        "LOCALAPPDATA",
-        "APPDATA",
-        "PROGRAMDATA",
-    }
-)
+GIT_TIMEOUT_SECONDS = 300
 
 
 class GitError(RuntimeError):
@@ -58,7 +39,7 @@ class GitError(RuntimeError):
 
 def build_git_env(token: SecretStr | None, allowed_protocols: str) -> dict[str, str]:
     """Return the environment for one git invocation."""
-    env = {key: value for key, value in os.environ.items() if key in _PASSTHROUGH_ENV}
+    env = base_env()
     env.update(
         {
             "GIT_TERMINAL_PROMPT": "0",
@@ -86,20 +67,11 @@ def run_git(
 ) -> subprocess.CompletedProcess[str]:
     """Run ``git`` with ``args``. Raises ``GitError`` if it cannot run or times out."""
     try:
-        return subprocess.run(
-            ["git", *args],
-            cwd=cwd,
-            env=dict(env),
-            capture_output=True,
-            text=True,
-            stdin=subprocess.DEVNULL,
-            timeout=GIT_TIMEOUT_SECONDS,
-            check=False,
+        return run_process(
+            ["git", *args], cwd=cwd, env=env, timeout=GIT_TIMEOUT_SECONDS
         )
-    except subprocess.TimeoutExpired:
-        raise GitError("git timed out") from None
-    except OSError:
-        raise GitError("git is not available") from None
+    except ProcessError as exc:
+        raise GitError(f"git: {exc}") from None
 
 
 def remove_tree(path: Path) -> None:

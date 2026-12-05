@@ -41,6 +41,18 @@ Each milestone ends with: passing tests, a recorded checkpoint, and an updated s
 - Tests: `tests/test_repository_context.py` (11 tests; symlink test skipped on Windows without developer mode). Full run: 166 passed, 2 skipped. Ruff, format, mypy clean.
 - Not yet: dependency-graph retrieval (step 2), `.gitignore` honouring, non-Python languages.
 
+#### Milestone M3.4 — Ruff / Bandit / mypy runners with normalised findings (done, pending review)
+- `src/repo_agent/analysis/findings.py`: frozen `Finding(tool, rule_id, severity, path, line, message)`. Paths are repo-relative POSIX; absolute paths and anything resolving outside the repo are refused. Messages are capped at 500 characters.
+- `src/repo_agent/analysis/parsers.py`: pure parsers for ruff JSON, bandit JSON and mypy JSON-lines. Unexpected shapes raise `ParseError`, so a format change fails the run instead of producing zero findings. Out-of-tree paths are dropped and counted.
+- `src/repo_agent/analysis/runner.py`: `run_analysis(tool, root)`. Each tool runs as `python -P -m <tool>` through the shared `repo_agent.process` boundary (argument list, allow-listed environment, closed stdin, 300 s timeout).
+- Untrusted-repo rules: repository config is not read (ruff `--isolated`, mypy with a neutral config file, so repo plugins cannot load); caches go to a scratch directory; the repo is analysed, never executed. `-P` (not `-I`) keeps a planted `ruff.py` off `sys.path` while leaving user site-packages available.
+- `src/repo_agent/process.py` (new): the generic process boundary and environment allow-list. `github/git_runner.py` now builds on it; its behaviour is unchanged.
+- Dependency: `bandit==1.9.2` added to the `dev` extras (not used at runtime).
+- Severity mapping: ruff → `medium` for all rules (its JSON has no severity); bandit HIGH/MEDIUM/LOW → high/medium/low; mypy error → medium, note → info.
+- Tests: `tests/test_analysis_parsers.py` (parsers from canned tool output) and `tests/test_analysis_runner.py` (real ruff, bandit and mypy on temp repos; skipped if a tool is missing). Covers repo config ignored, planted module not imported, no cache written into the repo, and excluded directories.
+- Full run: 193 passed, 2 skipped (Windows symlink tests). Ruff, format, and mypy clean.
+- Not yet: stdout size cap, a timeout test, output from tools on non-Python repositories, and Semgrep or other tools.
+
 ### Phase 2 — GitHub Integration
 
 #### Milestone M2.1 — GitHub App authentication (done, reviewed and approved)
