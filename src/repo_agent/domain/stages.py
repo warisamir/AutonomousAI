@@ -132,3 +132,30 @@ def validate_transition(current: WorkflowStage, target: WorkflowStage) -> None:
         raise InvalidTransitionError(
             f"illegal transition {current.value} -> {target.value}"
         )
+
+
+def validate_append(
+    previous: tuple[WorkflowStage, ExecutionStatus] | None,
+    target: WorkflowStage,
+) -> None:
+    """Check a checkpoint against the thread's latest checkpoint.
+
+    - A thread's first checkpoint must be ``START``.
+    - Re-recording the same stage is allowed only to finish a step that is
+      ``IN_PROGRESS`` (for example ``IN_PROGRESS`` then ``COMPLETED``).
+    - Any other stage must be a legal successor of the previous stage.
+    """
+    if previous is None:
+        if target is not WorkflowStage.START:
+            raise InvalidTransitionError(
+                f"first checkpoint must be START, not {target.value}"
+            )
+        return
+    previous_stage, previous_status = previous
+    if target is previous_stage:
+        if previous_status is ExecutionStatus.IN_PROGRESS:
+            return
+        raise InvalidTransitionError(
+            f"{target.value} already finished; cannot record it again"
+        )
+    validate_transition(previous_stage, target)

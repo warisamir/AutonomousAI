@@ -205,23 +205,35 @@ def test_git_itself_refuses_file_transport_under_https_policy(
     assert not target.exists()
 
 
+def _connected_store(tmp_path: Path) -> SQLiteCheckpointStore:
+    """A store whose thread t1 has reached REPOSITORY_CONNECT, as the workflow would."""
+    store = SQLiteCheckpointStore(tmp_path / "agent.db")
+    store.append("t1", WorkflowStage.START, ExecutionStatus.COMPLETED)
+    store.append("t1", WorkflowStage.REPOSITORY_CONNECT, ExecutionStatus.COMPLETED)
+    return store
+
+
 def test_successful_clone_writes_started_then_completed(
     remotes: Path, tmp_path: Path
 ) -> None:
-    store = SQLiteCheckpointStore(tmp_path / "agent.db")
+    store = _connected_store(tmp_path)
     result = clone_and_checkpoint(store, _request(remotes, tmp_path / "ws"))
 
-    history = store.history("t1")
-    assert [(checkpoint.stage, checkpoint.status) for checkpoint in history] == [
-        (WorkflowStage.REPOSITORY_CLONE, ExecutionStatus.IN_PROGRESS),
-        (WorkflowStage.REPOSITORY_CLONE, ExecutionStatus.COMPLETED),
+    clone_steps = [
+        checkpoint
+        for checkpoint in store.history("t1")
+        if checkpoint.stage is WorkflowStage.REPOSITORY_CLONE
     ]
-    assert history[-1].commit_sha == result.commit_sha
-    assert history[-1].commit_sha == _source_head(tmp_path)
+    assert [checkpoint.status for checkpoint in clone_steps] == [
+        ExecutionStatus.IN_PROGRESS,
+        ExecutionStatus.COMPLETED,
+    ]
+    assert clone_steps[-1].commit_sha == result.commit_sha
+    assert clone_steps[-1].commit_sha == _source_head(tmp_path)
 
 
 def test_checkpoint_payloads_hold_no_local_paths(remotes: Path, tmp_path: Path) -> None:
-    store = SQLiteCheckpointStore(tmp_path / "agent.db")
+    store = _connected_store(tmp_path)
     clone_and_checkpoint(store, _request(remotes, tmp_path / "ws"))
 
     for checkpoint in store.history("t1"):
@@ -229,7 +241,7 @@ def test_checkpoint_payloads_hold_no_local_paths(remotes: Path, tmp_path: Path) 
 
 
 def test_failed_clone_writes_failed_checkpoint(remotes: Path, tmp_path: Path) -> None:
-    store = SQLiteCheckpointStore(tmp_path / "agent.db")
+    store = _connected_store(tmp_path)
     with pytest.raises(CloneError):
         clone_and_checkpoint(
             store, _request(remotes, tmp_path / "ws", full_name="acme/missing")

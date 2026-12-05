@@ -4,7 +4,11 @@ from pathlib import Path
 import pydantic
 import pytest
 
-from repo_agent.domain.stages import ExecutionStatus, WorkflowStage
+from repo_agent.domain.stages import (
+    ExecutionStatus,
+    InvalidTransitionError,
+    WorkflowStage,
+)
 from repo_agent.persistence.sqlite_checkpoints import SQLiteCheckpointStore
 from tests.conftest import SHA_A
 
@@ -33,6 +37,8 @@ def test_history_is_ordered_and_latest_is_last(store: SQLiteCheckpointStore) -> 
 
 def test_payload_and_commit_sha_round_trip(store: SQLiteCheckpointStore) -> None:
     payload = {"files_indexed": 42, "languages": ["python", "java"]}
+    store.append("t", WorkflowStage.START, DONE)
+    store.append("t", WorkflowStage.REPOSITORY_CONNECT, DONE)
     written = store.append(
         "t", WorkflowStage.REPOSITORY_CLONE, DONE, payload=payload, commit_sha=SHA_A
     )
@@ -76,6 +82,45 @@ def test_invalid_commit_sha_is_rejected_and_nothing_is_written(
     assert store.history("t") == []
 
 
+def test_first_checkpoint_must_be_start(store: SQLiteCheckpointStore) -> None:
+    with pytest.raises(InvalidTransitionError):
+        store.append("t", WorkflowStage.REPOSITORY_CLONE, DONE)
+    assert store.history("t") == []
+
+
+def test_illegal_jump_is_rejected_and_nothing_is_written(
+    store: SQLiteCheckpointStore,
+) -> None:
+    store.append("t", WorkflowStage.START, DONE)
+    with pytest.raises(InvalidTransitionError):
+        store.append("t", WorkflowStage.REPOSITORY_CLONE, DONE)
+    assert [checkpoint.stage for checkpoint in store.history("t")] == [
+        WorkflowStage.START
+    ]
+
+
+def test_finished_step_cannot_be_recorded_again(store: SQLiteCheckpointStore) -> None:
+    store.append("t", WorkflowStage.START, DONE)
+    store.append("t", WorkflowStage.REPOSITORY_CONNECT, DONE)
+    with pytest.raises(InvalidTransitionError):
+        store.append("t", WorkflowStage.REPOSITORY_CONNECT, DONE)
+    assert len(store.history("t")) == 2
+
+
+def test_in_progress_step_can_be_completed(store: SQLiteCheckpointStore) -> None:
+    store.append("t", WorkflowStage.START, DONE)
+    store.append("t", WorkflowStage.REPOSITORY_CONNECT, IP)
+    completed = store.append("t", WorkflowStage.REPOSITORY_CONNECT, DONE)
+    assert completed.sequence == 3
+
+
+def test_nothing_follows_a_terminal_stage(store: SQLiteCheckpointStore) -> None:
+    store.append("t", WorkflowStage.START, DONE)
+    store.append("t", WorkflowStage.FAILED, ExecutionStatus.FAILED)
+    with pytest.raises(InvalidTransitionError):
+        store.append("t", WorkflowStage.REPOSITORY_CONNECT, DONE)
+
+
 def test_invalid_thread_id_is_rejected(store: SQLiteCheckpointStore) -> None:
     with pytest.raises(pydantic.ValidationError):
         store.append("../escape", WorkflowStage.START, DONE)
@@ -85,13 +130,18 @@ def test_invalid_thread_id_is_rejected(store: SQLiteCheckpointStore) -> None:
 def test_concurrent_appends_never_duplicate_sequences(
     store: SQLiteCheckpointStore,
 ) -> None:
+    store.append("shared", WorkflowStage.START, DONE)
+    store.append("shared", WorkflowStage.REPOSITORY_CONNECT, IP)
+
     def write(_: int) -> int:
-        return store.append("shared", WorkflowStage.SCAN_REPOSITORY, IP).sequence
+        # Same stage, same IN_PROGRESS status: each write is a legal re-record.
+        return store.append("shared", WorkflowStage.REPOSITORY_CONNECT, IP).sequence
 
     with ThreadPoolExecutor(max_workers=8) as pool:
         sequences = list(pool.map(write, range(40)))
 
-    assert sorted(sequences) == list(range(1, 41))
+    # START and CONNECT take sequences 1 and 2; the 40 concurrent writes follow.
+    assert sorted(sequences) == list(range(3, 43))
     assert [checkpoint.sequence for checkpoint in store.history("shared")] == list(
-        range(1, 41)
+        range(1, 43)
     )

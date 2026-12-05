@@ -25,6 +25,7 @@ def test_timeline_404_for_unknown_thread(store: SQLiteCheckpointStore) -> None:
 
 def test_timeline_returns_checkpoints_in_order(store: SQLiteCheckpointStore) -> None:
     store.append("run-1", WorkflowStage.START, ExecutionStatus.COMPLETED)
+    store.append("run-1", WorkflowStage.REPOSITORY_CONNECT, ExecutionStatus.COMPLETED)
     store.append(
         "run-1",
         WorkflowStage.REPOSITORY_CLONE,
@@ -33,9 +34,9 @@ def test_timeline_returns_checkpoints_in_order(store: SQLiteCheckpointStore) -> 
     )
 
     body = _client(store).get("/api/v1/analyses/run-1/timeline").json()
-    assert [checkpoint_json["sequence"] for checkpoint_json in body] == [1, 2]
-    assert body[1]["commit_sha"] == SHA_A
-    assert body[1]["stage"] == "REPOSITORY_CLONE"
+    assert [checkpoint_json["sequence"] for checkpoint_json in body] == [1, 2, 3]
+    assert body[2]["commit_sha"] == SHA_A
+    assert body[2]["stage"] == "REPOSITORY_CLONE"
 
 
 def test_invalid_thread_id_is_rejected_by_validation(
@@ -46,6 +47,8 @@ def test_invalid_thread_id_is_rejected_by_validation(
 
 
 def test_resume_plan_endpoint(store: SQLiteCheckpointStore) -> None:
+    store.append("run-2", WorkflowStage.START, ExecutionStatus.COMPLETED)
+    store.append("run-2", WorkflowStage.REPOSITORY_CONNECT, ExecutionStatus.COMPLETED)
     store.append("run-2", WorkflowStage.REPOSITORY_CLONE, ExecutionStatus.IN_PROGRESS)
     body = _client(store).get("/api/v1/analyses/run-2/resume-plan").json()
 

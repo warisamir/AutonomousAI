@@ -319,10 +319,12 @@ so it is not changed here.
 
 ## 14. Known gaps
 
-1. **Stage transitions are not enforced at write time.** `validate_transition`
-   is used only in tests. The store accepts any sequence of stages. Options:
-   enforce in `SQLiteCheckpointStore.append`, with `START` as the only legal
-   first stage, or keep it advisory and correct the documentation. Pending a decision.
+1. **Resolved (transition enforcement, after M3.4).** `SQLiteCheckpointStore.append` enforces transitions
+   through `validate_append`, inside the `BEGIN IMMEDIATE` transaction. A thread's
+   first checkpoint must be `START`. A stage may be re-recorded only as a step
+   finishing an `IN_PROGRESS` status. Other stages must be legal successors. Any
+   violation raises `InvalidTransitionError` and writes nothing. The workflow
+   engine must therefore record `START` and `REPOSITORY_CONNECT` before cloning.
 2. **`.gitignore` is not honoured** by the indexer.
 3. **Non-Python languages** are not indexed. Tree-sitter is planned.
 4. **Docker-dependent milestones** (M1.6 PostgreSQL adapter, M1.7 Compose) are blocked.

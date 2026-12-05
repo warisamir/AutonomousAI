@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from repo_agent.domain.models import Checkpoint
-from repo_agent.domain.stages import ExecutionStatus, WorkflowStage
+from repo_agent.domain.stages import ExecutionStatus, WorkflowStage, validate_append
 from repo_agent.persistence.sqlite import connect, initialise
 
 _SCHEMA = """
@@ -32,9 +32,9 @@ CREATE TABLE IF NOT EXISTS agent_checkpoints (
 """
 
 # UNIQUE(thread_id, sequence) already provides the index that the reads below use.
-_NEXT_SEQUENCE = (
-    "SELECT COALESCE(MAX(sequence), 0) + 1 AS next_sequence "
-    "FROM agent_checkpoints WHERE thread_id = ?"
+_LATEST_ROW = (
+    "SELECT sequence, stage, status FROM agent_checkpoints "
+    "WHERE thread_id = ? ORDER BY sequence DESC LIMIT 1"
 )
 _INSERT = (
     "INSERT INTO agent_checkpoints "
@@ -64,12 +64,23 @@ class SQLiteCheckpointStore:
         with closing(connect(self._path)) as connection:
             connection.execute("BEGIN IMMEDIATE")
             try:
-                # Validation happens here, after the sequence is known, so there is
-                # exactly one construction. A failure rolls back and writes nothing.
-                row = connection.execute(_NEXT_SEQUENCE, (thread_id,)).fetchone()
+                # The transition check reads the latest row inside the same write
+                # transaction, so no other writer can change it in between. A
+                # failure rolls back and writes nothing.
+                latest = connection.execute(_LATEST_ROW, (thread_id,)).fetchone()
+                previous = (
+                    (
+                        WorkflowStage(latest["stage"]),
+                        ExecutionStatus(latest["status"]),
+                    )
+                    if latest is not None
+                    else None
+                )
+                validate_append(previous, stage)
+                next_sequence = (latest["sequence"] + 1) if latest is not None else 1
                 checkpoint = Checkpoint(
                     thread_id=thread_id,
-                    sequence=int(row["next_sequence"]),
+                    sequence=next_sequence,
                     stage=stage,
                     status=status,
                     commit_sha=commit_sha,

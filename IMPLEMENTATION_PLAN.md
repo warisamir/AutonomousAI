@@ -53,6 +53,13 @@ Each milestone ends with: passing tests, a recorded checkpoint, and an updated s
 - Full run: 193 passed, 2 skipped (Windows symlink tests). Ruff, format, and mypy clean.
 - Not yet: stdout size cap, a timeout test, output from tools on non-Python repositories, and Semgrep or other tools.
 
+#### Follow-up after M3.4 — Stage transitions enforced at write time
+- `domain/stages.py`: `validate_append(previous, target)`. First checkpoint must be `START`; same-stage re-record allowed only to finish an `IN_PROGRESS` step; other stages must follow `ALLOWED_TRANSITIONS`.
+- `persistence/sqlite_checkpoints.py`: `append` checks the latest checkpoint inside its `BEGIN IMMEDIATE` transaction. Violations raise `InvalidTransitionError` and write nothing.
+- Fixtures updated to write a legal prefix (`START`, `REPOSITORY_CONNECT`, ...). Sequence numbers in tests shifted accordingly.
+- New tests: wrong first stage, illegal jump, finished step re-recorded, IN_PROGRESS completed, nothing after a terminal stage.
+- Full run: 198 passed, 2 skipped. Ruff, format, and mypy clean.
+
 ### Phase 2 — GitHub Integration
 
 #### Milestone M2.1 — GitHub App authentication (done, reviewed and approved)
