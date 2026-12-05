@@ -13,8 +13,8 @@ Each milestone ends with: passing tests, a recorded checkpoint, and an updated s
 | M1.3 | Durable checkpoint store (SQLite adapter) | Save/load/latest per `thread_id`; survives process restart (tested by reopening the DB file) | Done |
 | M1.4 | Resume service: pick last safe checkpoint, report pending work | Tests: resume after simulated crash mid-stage returns the last completed stage | Done |
 | M1.5 | FastAPI app factory, `/health`, timeline endpoint over checkpoints | HTTP tests via `httpx` ASGI transport | Done |
-| M1.6 | PostgreSQL adapter + Alembic migrations | Requires Docker Compose running | Not started (blocked by Docker) |
-| M1.7 | Docker Compose (api, postgres+pgvector, redis) | `docker compose up` healthy | Not started (blocked by Docker) |
+| M1.6 | PostgreSQL adapter + Alembic migrations | Requires Docker Compose running | Done (pending review): 13 adapter tests pass against the real pgvector Postgres; migration `0001` applied |
+| M1.7 | Docker Compose (api, postgres+pgvector, redis) | `docker compose up` healthy | Done (pending review): postgres, redis, migrate (exit 0) and api all healthy |
 
 ### Milestone M3.1 — Python repository indexer (done, pending review)
 - `src/repo_agent/indexing/`: stdlib `ast` based indexer for `.py` files. Records functions, async functions, classes (with enclosing scope), imports, and syntax-error flags.
@@ -147,4 +147,6 @@ Recorded in `docs/test-runs/` as they are executed (command, working directory, 
 
 ## 5. Next task
 
-M1.6 (PostgreSQL adapter + migrations) once Docker Desktop is running. Until then, Phase 2 GitHub work can start on the port layer without Postgres.
+Phase 1 foundation is complete pending your review of M1.6 and M1.7. Open items, in order:
+1. Wire `PostgresCheckpointStore` and a Postgres delivery log into `create_app`, behind `REPO_AGENT_DATABASE_URL`. Not done: it would move the webhook log off SQLite too.
+2. Phase 3 M3.5 (analysis findings persisted and wired into a workflow stage). Phases 4 to 7 have no milestone-level scope yet.

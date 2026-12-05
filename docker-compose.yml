@@ -1,0 +1,85 @@
+# Local development stack. Every published port is bound to 127.0.0.1.
+# Secrets come from .env (git-ignored); see .env.example. Nothing here has a
+# default password.
+name: repo-agent
+
+services:
+  postgres:
+    image: pgvector/pgvector:0.8.1-pg18-trixie
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: repo_agent
+      POSTGRES_USER: repo_agent
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    # Host ports default to 55432 and 6380 because local PostgreSQL and Redis
+    # installs often hold 5432 and 6379. Override with POSTGRES_HOST_PORT and REDIS_HOST_PORT.
+    ports:
+      - "127.0.0.1:${POSTGRES_HOST_PORT:-55432}:5432"
+    # PostgreSQL 18 images keep data under /var/lib/postgresql, not .../data.
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U repo_agent -d repo_agent"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:7
+    restart: unless-stopped
+    # Password is read from the environment by the server, so it is not in the
+    # command line. Redis has no consumers yet; it is provisioned for later phases.
+    command: ["sh", "-c", "exec redis-server --requirepass \"$$REDIS_PASSWORD\" --appendonly yes"]
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?set REDIS_PASSWORD in .env}
+      REDISCLI_AUTH: ${REDIS_PASSWORD}
+    ports:
+      - "127.0.0.1:${REDIS_HOST_PORT:-6380}:6379"
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  migrate:
+    build: .
+    # One-shot job: applies Alembic migrations, then exits.
+    command: ["alembic", "upgrade", "head"]
+    environment:
+      REPO_AGENT_DATABASE_URL: postgresql://repo_agent:${POSTGRES_PASSWORD}@postgres:5432/repo_agent
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  api:
+    build: .
+    restart: unless-stopped
+    environment:
+      # The API still stores checkpoints in SQLite (see docs/LOW_LEVEL_DESIGN.md).
+      REPO_AGENT_DATABASE_PATH: /data/agent.db
+      # Listen on all interfaces inside the container only; the host port is loopback.
+      REPO_AGENT_API_HOST: 0.0.0.0
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - api-data:/data
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        - "CMD"
+        - "python"
+        - "-c"
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  postgres-data:
+  redis-data:
+  api-data:

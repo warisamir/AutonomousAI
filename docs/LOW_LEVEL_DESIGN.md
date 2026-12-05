@@ -327,7 +327,11 @@ so it is not changed here.
    engine must therefore record `START` and `REPOSITORY_CONNECT` before cloning.
 2. **`.gitignore` is not honoured** by the indexer.
 3. **Non-Python languages** are not indexed. Tree-sitter is planned.
-4. **Docker-dependent milestones** (M1.6 PostgreSQL adapter, M1.7 Compose) are blocked.
+4. **The API still stores checkpoints and webhook deliveries in SQLite.**
+   `PostgresCheckpointStore` (M1.6) exists and is tested against a real database,
+   but `create_app` does not select it yet. Switching needs a Postgres delivery
+   log too, so the two stores do not split across databases.
+   The Compose `api` service (M1.7) therefore uses its SQLite volume.
 5. **Live GitHub** App calls and webhook deliveries are verified only with mocks.
 6. **git 2.32 or newer** is required (`GIT_CONFIG_GLOBAL`), and is documented
    but not checked at startup.
