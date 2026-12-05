@@ -61,7 +61,7 @@ Rules:
 See the decision summary in `IMPLEMENTATION_PLAN.md` §4 and the threat model in `SECURITY_MODEL.md`. Summary:
 
 1. **Checkpoints are append-only rows**, not a mutable blob. Resume reads the latest row for a `thread_id`. This keeps the full history for the timeline view and makes crash recovery safe (a torn write cannot corrupt earlier state).
-2. **Stage transitions are validated** against an explicit allow-list in code, so an illegal jump (e.g. `IMPLEMENT_FIX` before `SOLUTION_FEASIBILITY`) fails loudly.
+2. **Stage transitions are defined** by an explicit allow-list (`domain/stages.py`: `ALLOWED_TRANSITIONS`, `validate_transition`). The store does **not** enforce it yet: `append` accepts any stage sequence, and `validate_transition` is exercised only by tests. Enforcement at write time is an open decision (see `docs/LOW_LEVEL_DESIGN.md` §14).
 3. **Stdlib SQLite for Phase 1** keeps the foundation runnable with no services. The port is designed so a PostgreSQL adapter is a drop-in replacement.
 4. **No LangGraph yet.** The orchestration contract (stages, checkpoints, resume) is defined by our own domain model first, so LangGraph's checkpointer can later be an adapter of that port rather than the source of truth.
 

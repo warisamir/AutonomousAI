@@ -6,18 +6,12 @@ values here: a missing secret must fail at startup, not at first use.
 
 from __future__ import annotations
 
-from functools import lru_cache
 from pathlib import Path
 
 from pydantic import SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-
-def require_https_url(url: str) -> str:
-    """Reject non-HTTPS URLs: tokens must never travel in cleartext."""
-    if not url.startswith("https://"):
-        raise ValueError("URL must use https")
-    return url
+from repo_agent.domain.identifiers import require_https_url
 
 
 class Settings(BaseSettings):
@@ -47,8 +41,3 @@ class Settings(BaseSettings):
     @classmethod
     def _https_only(cls, value: str) -> str:
         return require_https_url(value)
-
-
-@lru_cache(maxsize=1)
-def get_settings() -> Settings:
-    return Settings()

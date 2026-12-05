@@ -12,7 +12,8 @@ from fastapi import FastAPI, HTTPException, Path, Query, Request, Response
 
 from repo_agent import __version__
 from repo_agent.config import Settings
-from repo_agent.domain.models import THREAD_ID_PATTERN, Checkpoint
+from repo_agent.domain.identifiers import COMMIT_SHA_PATTERN, THREAD_ID_PATTERN
+from repo_agent.domain.models import Checkpoint
 from repo_agent.domain.ports import CheckpointStore
 from repo_agent.github.webhook import (
     MAX_WEBHOOK_BYTES,
@@ -25,7 +26,31 @@ from repo_agent.persistence.webhook_deliveries import DeliveryLog
 from repo_agent.workflow.resume import ResumePlan, plan_resume
 
 ThreadId = Annotated[str, Path(pattern=THREAD_ID_PATTERN)]
-CommitSha = Annotated[str | None, Query(pattern=r"^[0-9a-f]{40}$")]
+CommitSha = Annotated[str | None, Query(pattern=COMMIT_SHA_PATTERN)]
+
+
+async def _read_limited_body(request: Request) -> bytes:
+    """Read the request body, refusing anything over ``MAX_WEBHOOK_BYTES``.
+
+    The declared Content-Length is checked first so a large upload is refused
+    without being read. The streamed total is still checked, because a client
+    can lie about or omit the header.
+    """
+    declared_length = request.headers.get("content-length")
+    if (
+        declared_length is not None
+        and declared_length.isdigit()
+        and int(declared_length) > MAX_WEBHOOK_BYTES
+    ):
+        raise HTTPException(status_code=413, detail="payload too large")
+    chunks: list[bytes] = []
+    bytes_received = 0
+    async for chunk in request.stream():
+        bytes_received += len(chunk)
+        if bytes_received > MAX_WEBHOOK_BYTES:
+            raise HTTPException(status_code=413, detail="payload too large")
+        chunks.append(chunk)
+    return b"".join(chunks)
 
 
 def create_app(
@@ -79,21 +104,7 @@ def create_app(
                 status_code=503, detail="webhook receiver not configured"
             )
 
-        declared_length = request.headers.get("content-length")
-        if (
-            declared_length is not None
-            and declared_length.isdigit()
-            and int(declared_length) > MAX_WEBHOOK_BYTES
-        ):
-            raise HTTPException(status_code=413, detail="payload too large")
-        chunks: list[bytes] = []
-        bytes_received = 0
-        async for chunk in request.stream():
-            bytes_received += len(chunk)
-            if bytes_received > MAX_WEBHOOK_BYTES:
-                raise HTTPException(status_code=413, detail="payload too large")
-            chunks.append(chunk)
-        body = b"".join(chunks)
+        body = await _read_limited_body(request)
 
         if not verify_signature(
             secret, body, request.headers.get("x-hub-signature-256")

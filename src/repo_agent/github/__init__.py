@@ -13,6 +13,7 @@ from repo_agent.github.auth import (
 from repo_agent.github.client import BranchInfo, GitHubAPIError, GitHubClient, IssueInfo
 from repo_agent.github.clone import (
     CloneError,
+    CloneRequest,
     CloneResult,
     clone_and_checkpoint,
     clone_repository,
@@ -22,6 +23,7 @@ __all__ = [
     "AppCredentials",
     "BranchInfo",
     "CloneError",
+    "CloneRequest",
     "CloneResult",
     "GitHubAPIError",
     "GitHubAuthError",

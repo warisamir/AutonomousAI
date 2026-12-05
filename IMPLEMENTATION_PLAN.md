@@ -33,6 +33,14 @@ Each milestone ends with: passing tests, a recorded checkpoint, and an updated s
 - Tests: `tests/test_dependencies.py`. Full suite 156 passed, 1 skipped (Windows symlink test). Ruff, format, and mypy clean.
 - Not yet: `.gitignore` honouring, non-Python languages, and resolution for `src/`-less layouts with several roots.
 
+#### Milestone M3.3 — File inventory and RepositoryContext (done, pending review)
+- `src/repo_agent/indexing/walk.py`: one directory walk shared by the inventory and the indexer. Prunes excluded directories, never follows symlinks, reuses each file's size (no second `stat`).
+- `src/repo_agent/indexing/inventory.py`: `FileInventory` lists every file with its size and a language tag inferred from the suffix (`None` if unknown). No file contents are read.
+- `src/repo_agent/indexing/context.py`: `RepositoryContext(index, graph, inventory)` built by `build_repository_context(root)` in one walk. `find_symbol(name)` is exact, case-sensitive, and returns matches in path and line order (Phase 3 retrieval step 1).
+- Refactor carried in: `indexer.py` now indexes from walk output (`index_python_files`), and `_record_definition` is typed (no `type: ignore`).
+- Tests: `tests/test_repository_context.py` (11 tests; symlink test skipped on Windows without developer mode). Full run: 166 passed, 2 skipped. Ruff, format, mypy clean.
+- Not yet: dependency-graph retrieval (step 2), `.gitignore` honouring, non-Python languages.
+
 ### Phase 2 — GitHub Integration
 
 #### Milestone M2.1 — GitHub App authentication (done, reviewed and approved)

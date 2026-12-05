@@ -4,6 +4,7 @@ import json
 import shutil
 import subprocess
 from pathlib import Path
+from typing import Any
 
 import pytest
 from pydantic import SecretStr
@@ -11,10 +12,12 @@ from pydantic import SecretStr
 from repo_agent.domain.stages import ExecutionStatus, WorkflowStage
 from repo_agent.github.clone import (
     CloneError,
-    build_git_env,
+    CloneRequest,
+    CloneResult,
     clone_and_checkpoint,
     clone_repository,
 )
+from repo_agent.github.git_runner import build_git_env
 from repo_agent.persistence.sqlite_checkpoints import SQLiteCheckpointStore
 
 pytestmark = pytest.mark.skipif(
@@ -61,40 +64,51 @@ def _source_head(tmp_path: Path) -> str:
     return _git(tmp_path / "source", "rev-parse", "HEAD")
 
 
-def _clone(remotes: Path, workspace: Path, **overrides: object) -> object:
-    kwargs: dict[str, object] = {
+def _request(remotes: Path, workspace: Path, **overrides: Any) -> CloneRequest:
+    """A request against the local stand-in remote. Overrides replace any field."""
+    fields: dict[str, Any] = {
         "full_name": "acme/widgets",
         "thread_id": "t1",
         "workspace_root": workspace,
         "git_base_url": remotes.as_uri(),
         "allowed_protocols": "file",
     }
-    kwargs.update(overrides)
-    return clone_repository(**kwargs)  # type: ignore[arg-type]
+    fields.update(overrides)
+    return CloneRequest(**fields)
+
+
+def _clone(remotes: Path, workspace: Path, **overrides: Any) -> CloneResult:
+    return clone_repository(_request(remotes, workspace, **overrides))
 
 
 def test_clone_is_shallow_and_reports_head(remotes: Path, tmp_path: Path) -> None:
     workspace = tmp_path / "ws"
     result = _clone(remotes, workspace)
 
-    assert result.commit_sha == _source_head(tmp_path)  # type: ignore[attr-defined]
-    assert result.workspace == (workspace / "t1" / "repo").resolve()  # type: ignore[attr-defined]
-    assert (result.workspace / "README.md").read_text(encoding="utf-8") == "hello\n"  # type: ignore[attr-defined]
-    assert (result.workspace / ".git" / "shallow").exists()  # type: ignore[attr-defined]
+    assert result.commit_sha == _source_head(tmp_path)
+    assert result.workspace == (workspace / "t1" / "repo").resolve()
+    assert (result.workspace / "README.md").read_text(encoding="utf-8") == "hello\n"
+    assert (result.workspace / ".git" / "shallow").exists()
 
 
 def test_clone_at_named_ref(remotes: Path, tmp_path: Path) -> None:
     result = _clone(remotes, tmp_path / "ws", ref="main")
-    assert result.ref == "main"  # type: ignore[attr-defined]
+    assert result.ref == "main"
 
 
 def test_token_is_not_persisted_to_disk(remotes: Path, tmp_path: Path) -> None:
     marker = "ghs_TOKEN_MARKER_123"
     result = _clone(remotes, tmp_path / "ws", token=SecretStr(marker))
 
-    for path in result.workspace.rglob("*"):  # type: ignore[attr-defined]
+    for path in result.workspace.rglob("*"):
         if path.is_file():
             assert marker.encode() not in path.read_bytes(), path.name
+
+
+def test_token_is_hidden_from_request_repr(remotes: Path, tmp_path: Path) -> None:
+    marker = "ghs_REPR_MARKER_456"
+    request = _request(remotes, tmp_path / "ws", token=SecretStr(marker))
+    assert marker not in repr(request)
 
 
 def test_token_travels_only_in_an_environment_header() -> None:
@@ -125,7 +139,7 @@ def test_stale_workspace_is_replaced(remotes: Path, tmp_path: Path) -> None:
     (stale / "stale.txt").write_text("left over from a crash", encoding="utf-8")
 
     result = _clone(remotes, tmp_path / "ws")
-    assert not (result.workspace / "stale.txt").exists()  # type: ignore[attr-defined]
+    assert not (result.workspace / "stale.txt").exists()
 
 
 @pytest.mark.parametrize(
@@ -144,7 +158,7 @@ def test_unsafe_repository_names_are_rejected(
     remotes: Path, tmp_path: Path, full_name: str
 ) -> None:
     with pytest.raises(ValueError):
-        _clone(remotes, tmp_path / "ws", full_name=full_name)
+        _request(remotes, tmp_path / "ws", full_name=full_name)
 
 
 @pytest.mark.parametrize("thread_id", ["../escape", "a/b", "", "x" * 129])
@@ -152,42 +166,33 @@ def test_unsafe_thread_ids_are_rejected(
     remotes: Path, tmp_path: Path, thread_id: str
 ) -> None:
     with pytest.raises(ValueError, match="thread id"):
-        _clone(remotes, tmp_path / "ws", thread_id=thread_id)
+        _request(remotes, tmp_path / "ws", thread_id=thread_id)
 
 
 @pytest.mark.parametrize("ref", ["-rf", "../main", "main..x"])
 def test_unsafe_refs_are_rejected(remotes: Path, tmp_path: Path, ref: str) -> None:
     with pytest.raises(ValueError, match="ref"):
-        _clone(remotes, tmp_path / "ws", ref=ref)
+        _request(remotes, tmp_path / "ws", ref=ref)
 
 
-def test_default_mode_refuses_non_https_base_url(remotes: Path, tmp_path: Path) -> None:
-    with pytest.raises(ValueError, match="https"):
-        clone_repository(
-            full_name="acme/widgets",
-            thread_id="t1",
-            workspace_root=tmp_path / "ws",
-            git_base_url=remotes.as_uri(),
-        )
-
-
-def test_https_policy_rejects_file_base_url_before_running_git(
+def test_default_policy_refuses_non_https_base_url(
     remotes: Path, tmp_path: Path
 ) -> None:
+    # Validation happens at construction, so nothing reaches git or the store.
     with pytest.raises(ValueError, match="https"):
-        clone_repository(
+        CloneRequest(
             full_name="acme/widgets",
             thread_id="t1",
             workspace_root=tmp_path / "ws",
             git_base_url=remotes.as_uri(),
-            allowed_protocols="https",
         )
 
 
 def test_git_itself_refuses_file_transport_under_https_policy(
     remotes: Path, tmp_path: Path
 ) -> None:
-    # Second layer: even if validation were bypassed, git enforces GIT_ALLOW_PROTOCOL.
+    # Second layer: even if request validation were bypassed, git enforces the
+    # protocol allow-list.
     target = tmp_path / "direct"
     done = subprocess.run(
         ["git", "clone", "--", f"{remotes.as_uri()}/acme/widgets.git", str(target)],
@@ -204,14 +209,7 @@ def test_successful_clone_writes_started_then_completed(
     remotes: Path, tmp_path: Path
 ) -> None:
     store = SQLiteCheckpointStore(tmp_path / "agent.db")
-    result = clone_and_checkpoint(
-        store,
-        thread_id="t1",
-        full_name="acme/widgets",
-        workspace_root=tmp_path / "ws",
-        git_base_url=remotes.as_uri(),
-        allowed_protocols="file",
-    )
+    result = clone_and_checkpoint(store, _request(remotes, tmp_path / "ws"))
 
     history = store.history("t1")
     assert [(checkpoint.stage, checkpoint.status) for checkpoint in history] == [
@@ -224,14 +222,7 @@ def test_successful_clone_writes_started_then_completed(
 
 def test_checkpoint_payloads_hold_no_local_paths(remotes: Path, tmp_path: Path) -> None:
     store = SQLiteCheckpointStore(tmp_path / "agent.db")
-    clone_and_checkpoint(
-        store,
-        thread_id="t1",
-        full_name="acme/widgets",
-        workspace_root=tmp_path / "ws",
-        git_base_url=remotes.as_uri(),
-        allowed_protocols="file",
-    )
+    clone_and_checkpoint(store, _request(remotes, tmp_path / "ws"))
 
     for checkpoint in store.history("t1"):
         assert str(tmp_path) not in json.dumps(checkpoint.payload)
@@ -241,12 +232,7 @@ def test_failed_clone_writes_failed_checkpoint(remotes: Path, tmp_path: Path) ->
     store = SQLiteCheckpointStore(tmp_path / "agent.db")
     with pytest.raises(CloneError):
         clone_and_checkpoint(
-            store,
-            thread_id="t1",
-            full_name="acme/missing",
-            workspace_root=tmp_path / "ws",
-            git_base_url=remotes.as_uri(),
-            allowed_protocols="file",
+            store, _request(remotes, tmp_path / "ws", full_name="acme/missing")
         )
 
     last = store.latest("t1")
@@ -255,14 +241,16 @@ def test_failed_clone_writes_failed_checkpoint(remotes: Path, tmp_path: Path) ->
     assert last.payload["reason"] == "clone_failed"
 
 
-def test_invalid_request_leaves_no_checkpoint(remotes: Path, tmp_path: Path) -> None:
+def test_invalid_request_leaves_no_checkpoint(tmp_path: Path) -> None:
     store = SQLiteCheckpointStore(tmp_path / "agent.db")
     with pytest.raises(ValueError):
         clone_and_checkpoint(
             store,
-            thread_id="t1",
-            full_name="../etc",
-            workspace_root=tmp_path / "ws",
+            CloneRequest(
+                full_name="../etc",
+                thread_id="t1",
+                workspace_root=tmp_path / "ws",
+            ),
         )
 
     assert store.history("t1") == []

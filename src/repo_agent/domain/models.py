@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
+import json
 from datetime import datetime
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from repo_agent.domain.identifiers import COMMIT_SHA_PATTERN, THREAD_ID_PATTERN
 from repo_agent.domain.stages import ExecutionStatus, WorkflowStage
-
-THREAD_ID_PATTERN = r"^[A-Za-z0-9_-]{1,128}$"
 
 
 class Checkpoint(BaseModel):
@@ -21,7 +21,7 @@ class Checkpoint(BaseModel):
     sequence: int = Field(ge=1)
     stage: WorkflowStage
     status: ExecutionStatus
-    commit_sha: str | None = Field(default=None, pattern=r"^[0-9a-f]{40}$")
+    commit_sha: str | None = Field(default=None, pattern=COMMIT_SHA_PATTERN)
     payload: dict[str, Any] = Field(default_factory=dict)
     created_at: datetime
 
@@ -30,8 +30,6 @@ class Checkpoint(BaseModel):
     def _payload_must_be_json_serialisable(
         cls, value: dict[str, Any]
     ) -> dict[str, Any]:
-        import json
-
         try:
             json.dumps(value)
         except (TypeError, ValueError) as exc:

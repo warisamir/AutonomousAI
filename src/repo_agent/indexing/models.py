@@ -15,11 +15,13 @@ from pydantic import BaseModel, ConfigDict, Field
 # Version 2 added Import.names and the dependency graph models.
 INDEX_SCHEMA_VERSION: Literal[2] = 2
 
+SymbolKind = Literal["function", "async_function", "class"]
+
 
 class Symbol(BaseModel):
     model_config = ConfigDict(frozen=True)
 
-    kind: Literal["function", "async_function", "class"]
+    kind: SymbolKind
     name: str
     # Name of the enclosing class or function, if any.
     parent: str | None = None

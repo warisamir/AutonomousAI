@@ -23,13 +23,12 @@ import httpx
 import jwt
 from pydantic import SecretStr
 
-from repo_agent.config import require_https_url
+from repo_agent.github.http import DEFAULT_API_BASE_URL, build_api_client
 
 # GitHub accepts app JWTs for at most 10 minutes; back-dating tolerates clock skew.
 JWT_BACKDATE = timedelta(seconds=60)
 JWT_LIFETIME = timedelta(minutes=9)
 MAX_KEY_BYTES = 16 * 1024
-API_VERSION = "2022-11-28"
 
 # Least privilege for Phase 2 (read-only). Phase 6 requests write access
 # separately, for the single operation that needs it.
@@ -118,7 +117,7 @@ class InstallationTokenProvider:
         credentials: AppCredentials,
         installation_id: int,
         *,
-        base_url: str = "https://api.github.com",
+        base_url: str = DEFAULT_API_BASE_URL,
         permissions: Mapping[str, str] = DEFAULT_PERMISSIONS,
         clock: Callable[[], datetime] = _utcnow,
         refresh_margin: timedelta = timedelta(minutes=5),
@@ -134,16 +133,7 @@ class InstallationTokenProvider:
         self._margin = refresh_margin
         self._lock = threading.Lock()
         self._cached_token: InstallationToken | None = None
-        self._client = httpx.Client(
-            base_url=require_https_url(base_url),
-            timeout=timeout,
-            transport=transport,
-            headers={
-                "Accept": "application/vnd.github+json",
-                "X-GitHub-Api-Version": API_VERSION,
-                "User-Agent": "repo-agent",
-            },
-        )
+        self._client = build_api_client(base_url, timeout=timeout, transport=transport)
 
     def get_token(self) -> SecretStr:
         """Return a valid installation token, refreshing it near expiry."""
