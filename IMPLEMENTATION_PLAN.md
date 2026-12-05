@@ -149,4 +149,5 @@ Recorded in `docs/test-runs/` as they are executed (command, working directory, 
 
 Phase 1 foundation is complete pending your review of M1.6 and M1.7. Open items, in order:
 1. Wire `PostgresCheckpointStore` and a Postgres delivery log into `create_app`, behind `REPO_AGENT_DATABASE_URL`. Not done: it would move the webhook log off SQLite too.
-2. Phase 3 M3.5 (analysis findings persisted and wired into a workflow stage). Phases 4 to 7 have no milestone-level scope yet.
+2. Persist analysis findings and call `run_analysis` from a workflow stage. The plan has no milestone ID for this yet, so it needs scope.
+3. Phases 4 to 7 (RCA, autonomous fixing in a sandbox, PR automation, hardening) have no milestone-level scope. Each needs design decisions before work starts, such as the LLM provider and the sandbox runtime.
