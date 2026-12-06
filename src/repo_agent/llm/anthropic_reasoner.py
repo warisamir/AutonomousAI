@@ -39,6 +39,10 @@ from repo_agent.security.secrets import redact
 
 WINDOW_LINES = 15
 MAX_SNIPPET_CHARS = 4000
+# A reported problem ("alerts never fire") rarely sits within 15 lines of the
+# best-matching line, so the model sees much more of the file.
+SYMPTOM_WINDOW_LINES = 120
+SYMPTOM_SNIPPET_CHARS = 14000
 MAX_EVIDENCE_PER_CLAIM = 5
 MAX_EDGE_CASES = 3
 
@@ -108,10 +112,12 @@ def _snippet(root: Path, finding: Finding) -> str | None:
         lines = file.read_text(encoding="utf-8", errors="replace").splitlines()
     except OSError:
         return None
-    first = max(1, finding.line - WINDOW_LINES)
-    last = min(len(lines), finding.line + WINDOW_LINES)
+    wide = finding.tool == "symptom"
+    radius = SYMPTOM_WINDOW_LINES if wide else WINDOW_LINES
+    first = max(1, finding.line - radius)
+    last = min(len(lines), finding.line + radius)
     window = "\n".join(f"{n}: {lines[n - 1]}" for n in range(first, last + 1))
-    return window[:MAX_SNIPPET_CHARS]
+    return window[: SYMPTOM_SNIPPET_CHARS if wide else MAX_SNIPPET_CHARS]
 
 
 class AnthropicReasoner:

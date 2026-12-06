@@ -300,3 +300,25 @@ def test_edge_cases_use_the_cheaper_review_model_and_are_priced_for_it(
 
     assert client.calls[0]["model"] == "claude-haiku-5-5"
     assert ledger.spent_nano() == 1000 * 100 + 100 * 500  # Haiku rates, not Sonnet
+
+
+def test_reported_problems_get_a_wider_window_than_tool_findings(
+    tmp_path: Path,
+) -> None:
+    from repo_agent.llm.anthropic_reasoner import _snippet
+
+    (tmp_path / "big.java").write_text("\n".join(f"line{n}" for n in range(1, 400)))
+    base = {
+        "rule_id": "r",
+        "severity": "high",
+        "path": "big.java",
+        "line": 200,
+        "message": "m",
+    }
+
+    narrow = _snippet(tmp_path, Finding(tool="heuristic", **base))  # type: ignore[arg-type]
+    wide = _snippet(tmp_path, Finding(tool="symptom", **base))  # type: ignore[arg-type]
+
+    assert narrow is not None and wide is not None
+    assert "185: line185" in narrow and "170: line170" not in narrow
+    assert "100: line100" in wide and "300: line300" in wide
