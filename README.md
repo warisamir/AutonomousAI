@@ -144,8 +144,8 @@ Ports and adapters throughout; `domain/` knows nothing about FastAPI, databases,
 | Python indexing, dependency graph, file inventory | **Implemented** | other languages are inventoried only |
 | Scanning | **Implemented** | ruff, bandit, mypy for Python; a rule-based scanner and symptom locator for any language |
 | Root-cause analysis with evidence rule | **Implemented** | live Claude runs done on one project; accuracy unmeasured |
-| Impact analysis | **Partial** | Python import graph only; other languages report "unknown" |
-| Multi-file investigation | **Planned** | a cause is currently found from one file's window |
+| Impact analysis | **Implemented** | exact import graph for Python; an approximate reference scan for other languages |
+| Multi-file investigation | **Implemented (offline-tested)** | the model sees the flagged code plus windows from files sharing rare identifiers; evidence may cite only lines it was shown. Not yet re-measured on a live run |
 | Docker sandbox and test runner | **Implemented** | Python and pytest only; no network inside |
 | Fix loop, patch policy, independent review | **Implemented** | Python only; not yet run live end to end |
 | Draft-PR publishing | **Implemented** | tested against a local remote and mock API; not live GitHub |

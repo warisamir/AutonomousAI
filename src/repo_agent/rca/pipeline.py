@@ -29,8 +29,9 @@ from repo_agent.domain.ports import CheckpointStore
 from repo_agent.domain.stages import ExecutionStatus, WorkflowStage
 from repo_agent.indexing.models import DependencyGraph
 from repo_agent.rca.classify import FindingClass, finding_key, validate_and_classify
+from repo_agent.rca.context import CodeSearch
 from repo_agent.rca.feasibility import assess_feasibility
-from repo_agent.rca.impact import ImpactReport, impact_of
+from repo_agent.rca.impact import ImpactReport, impact_by_reference, impact_of
 from repo_agent.rca.reasoning import Reasoner
 from repo_agent.rca.root_cause import (
     RootCauseReport,
@@ -148,8 +149,15 @@ def run_rca(
         }
 
     def impact() -> dict[str, Any]:
+        search: CodeSearch | None = None
         for key in selected:
-            impacts[key] = impact_of(graph, by_key[key].path)
+            path = by_key[key].path
+            report = impact_of(graph, path)
+            if not report.supported:
+                # Not a Python file: fall back to the language-independent scan.
+                search = search or CodeSearch(root)
+                report = impact_by_reference(search, path)
+            impacts[key] = report
         return {key: report.model_dump(mode="json") for key, report in impacts.items()}
 
     def edge_cases() -> dict[str, Any]:

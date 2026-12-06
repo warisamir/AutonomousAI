@@ -250,7 +250,7 @@ def test_repository_text_is_framed_as_data(tmp_path: Path, repo: Path) -> None:
 
     call = client.calls[0]
     assert "untrusted" in call["system"] and "credentials" in call["system"]
-    assert "<code>" in call["messages"][0]["content"]
+    assert '<code path="a.py"' in call["messages"][0]["content"]
 
 
 def test_missing_or_unsafe_file_sends_nothing(tmp_path: Path, repo: Path) -> None:
@@ -303,11 +303,10 @@ def test_edge_cases_use_the_cheaper_review_model_and_are_priced_for_it(
 
 
 def test_reported_problems_get_a_wider_window_than_tool_findings(
-    tmp_path: Path,
+    tmp_path: Path, repo: Path
 ) -> None:
-    from repo_agent.llm.anthropic_reasoner import _snippet
-
-    (tmp_path / "big.java").write_text("\n".join(f"line{n}" for n in range(1, 400)))
+    (repo / "big.java").write_text("\n".join(f"line{n}" for n in range(1, 400)))
+    reasoner, _ = _make(tmp_path, repo, FakeClient(_reply(GOOD)))
     base = {
         "rule_id": "r",
         "severity": "high",
@@ -316,9 +315,8 @@ def test_reported_problems_get_a_wider_window_than_tool_findings(
         "message": "m",
     }
 
-    narrow = _snippet(tmp_path, Finding(tool="heuristic", **base))  # type: ignore[arg-type]
-    wide = _snippet(tmp_path, Finding(tool="symptom", **base))  # type: ignore[arg-type]
+    narrow = reasoner._context(Finding(tool="heuristic", **base))  # type: ignore[arg-type]
+    wide = reasoner._context(Finding(tool="symptom", **base))  # type: ignore[arg-type]
 
-    assert narrow is not None and wide is not None
-    assert "185: line185" in narrow and "170: line170" not in narrow
-    assert "100: line100" in wide and "300: line300" in wide
+    assert "185: line185" in narrow[0].text and "170: line170" not in narrow[0].text
+    assert "100: line100" in wide[0].text and "300: line300" in wide[0].text

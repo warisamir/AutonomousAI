@@ -181,6 +181,12 @@ Each milestone ends with: passing tests, a recorded checkpoint, and an updated s
 - `ingestion/worker.py` and `python -m repo_agent.ingestion`: claim, fetch the issue, clone, investigate with the redacted, capped issue text as the symptom. Spend plan and `--yes` as for the other CLIs. The API only queues.
 - Tests: `tests/test_ingestion.py`. The PostgreSQL queue tests run only with `REPO_AGENT_TEST_POSTGRES_URL`; the migration has not been run against a live database.
 
+#### Milestone R1 — Multi-file investigation (done offline, pending live check)
+- `rca/context.py`: `CodeSearch` indexes source files as text (any language, bounded) and ranks other files by shared rare identifiers, with a bonus for files that define one. The reasoner now gets the primary window plus up to 5 related windows within a 24k-character budget.
+- Evidence rule tightened: a citation counts only if it falls inside a window the model was shown, so an existing but unseen line can no longer back a cause.
+- `rca/impact.py`: `impact_by_reference` gives an approximate impact for non-Python files (files mentioning the type name), labelled `reference-scan`.
+- Not done: an iterative loop where the model asks for more files. Quality on a live run has not been re-measured.
+
 ### Phase 6 — PR Automation
 - Push branch (never the default branch), open PR, store PR URL only after GitHub confirms.
 
