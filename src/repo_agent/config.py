@@ -54,7 +54,10 @@ class Settings(BaseSettings):
 
     # Model and spend limits. The budget can never exceed MAX_BUDGET_USD ($5)
     # whatever the environment says; the default leaves headroom for estimate error.
+    # Root cause and fix proposals use the stronger model; edge cases and the
+    # independent review use a cheaper, different one (about 20x less per token).
     anthropic_model: str = "claude-sonnet-5-5"
+    anthropic_review_model: str = "claude-haiku-5-5"
     llm_budget_usd: Decimal = Field(default=Decimal("4.00"), gt=0, le=MAX_BUDGET_USD)
     llm_ledger_path: Path = Path("data/llm_budget.db")
     # Local image used to run untrusted repository tests (docker/sandbox.Dockerfile).
@@ -62,7 +65,7 @@ class Settings(BaseSettings):
     llm_max_output_tokens: int = Field(default=1500, ge=256, le=4000)
     llm_max_calls_per_run: int = Field(default=60, ge=1, le=500)
 
-    @field_validator("anthropic_model")
+    @field_validator("anthropic_model", "anthropic_review_model")
     @classmethod
     def _known_model(cls, value: str) -> str:
         if value not in PRICES:

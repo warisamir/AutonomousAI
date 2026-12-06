@@ -288,3 +288,15 @@ def test_missing_key_is_a_clear_error(tmp_path: Path, repo: Path) -> None:
 
     with pytest.raises(ValueError, match="not configured"):
         AnthropicReasoner(settings, ledger, repo)
+
+
+def test_edge_cases_use_the_cheaper_review_model_and_are_priced_for_it(
+    tmp_path: Path, repo: Path
+) -> None:
+    client = FakeClient(_reply(json.dumps({"cases": []}), 1000, 100))
+    reasoner, ledger = _make(tmp_path, repo, client)
+
+    reasoner.edge_cases(_finding())
+
+    assert client.calls[0]["model"] == "claude-haiku-5-5"
+    assert ledger.spent_nano() == 1000 * 100 + 100 * 500  # Haiku rates, not Sonnet

@@ -143,6 +143,7 @@ class AnthropicReasoner:
             )
         self._client = client
         self._model = settings.anthropic_model
+        self._review_model = settings.anthropic_review_model
         self._max_output = settings.llm_max_output_tokens
         self._calls_left = settings.llm_max_calls_per_run
         self._ledger = ledger
@@ -151,7 +152,7 @@ class AnthropicReasoner:
     # --- Reasoner port -----------------------------------------------------
 
     def root_cause(self, finding: Finding) -> Claim | None:
-        raw = self._ask(finding, _CAUSE_TASK, self._max_output)
+        raw = self._ask(finding, _CAUSE_TASK, self._max_output, self._model)
         data = _extract_json(raw) if raw else None
         try:
             reply = _CauseReply.model_validate(data)
@@ -166,7 +167,9 @@ class AnthropicReasoner:
         )
 
     def edge_cases(self, finding: Finding) -> tuple[Claim, ...]:
-        raw = self._ask(finding, _EDGE_TASK, min(self._max_output, 1000))
+        raw = self._ask(
+            finding, _EDGE_TASK, min(self._max_output, 1000), self._review_model
+        )
         data = _extract_json(raw) if raw else None
         try:
             reply = _EdgeReply.model_validate(data)
@@ -190,7 +193,9 @@ class AnthropicReasoner:
             for item in items[:MAX_EVIDENCE_PER_CLAIM]
         )
 
-    def _ask(self, finding: Finding, task: str, max_tokens: int) -> str | None:
+    def _ask(
+        self, finding: Finding, task: str, max_tokens: int, model: str
+    ) -> str | None:
         key = finding_key(finding)
         window = _snippet(self._root, finding)
         if window is None:
@@ -205,7 +210,7 @@ class AnthropicReasoner:
         )
         try:
             reservation = self._ledger.reserve(
-                self._model, _estimate_tokens(_SYSTEM + user), max_tokens
+                model, _estimate_tokens(_SYSTEM + user), max_tokens
             )
         except BudgetExceededError as error:
             logger.warning("%s (%s)", error, key)
@@ -214,7 +219,7 @@ class AnthropicReasoner:
         self._calls_left -= 1
         try:
             response = self._client.messages.create(
-                model=self._model,
+                model=model,
                 max_tokens=max_tokens,
                 system=_SYSTEM,
                 messages=[{"role": "user", "content": user}],
@@ -240,7 +245,7 @@ class AnthropicReasoner:
             )
             logger.info(
                 "llm call: model=%s in=%s out=%s finding=%s",
-                self._model,
+                model,
                 getattr(usage, "input_tokens", "?"),
                 getattr(usage, "output_tokens", "?"),
                 key,
