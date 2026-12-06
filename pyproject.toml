@@ -5,8 +5,9 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "repo-agent"
 version = "0.1.0"
-description = "Autonomous GitHub repository intelligence and self-healing agent (Phase 1: foundation)"
+description = "Autonomous GitHub repository-investigation and self-healing agent"
 requires-python = ">=3.11"
+license = "MIT"
 # Pinned to the versions installed and tested in this workspace.
 dependencies = [
     "fastapi==0.138.0",
@@ -28,6 +29,7 @@ dev = [
     "ruff==0.17.6",
     "mypy==2.1.0",
     "bandit==1.9.2",
+    "pytest-cov==7.1.0",
 ]
 
 [tool.setuptools.packages.find]

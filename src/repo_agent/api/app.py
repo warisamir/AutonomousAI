@@ -6,11 +6,16 @@ adds the GitHub webhook receiver (signature-checked, deduplicated, record-only).
 
 from __future__ import annotations
 
+import logging
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from typing import Annotated
 
 from fastapi import FastAPI, HTTPException, Path, Query, Request, Response
+from fastapi.responses import JSONResponse
 
 from repo_agent import __version__
+from repo_agent.api.safeguards import install_safeguards
 from repo_agent.config import Settings
 from repo_agent.domain.identifiers import COMMIT_SHA_PATTERN, THREAD_ID_PATTERN
 from repo_agent.domain.models import Checkpoint
@@ -75,13 +80,38 @@ def create_app(
         store = store or SQLiteCheckpointStore(settings.database_path)
         deliveries = deliveries or DeliveryLog(settings.database_path)
 
-    app = FastAPI(title="Repo Agent", version=__version__)
+    if settings.api_require_token and settings.api_token is None:
+        raise RuntimeError("api_require_token is set but api_token is not configured")
+    if settings.api_token is None:
+        logging.getLogger(__name__).warning(
+            "API token not configured: /api/v1 is open. Keep the API on loopback."
+        )
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        yield  # graceful shutdown: uvicorn drains requests, then these run
+        for resource in (store, deliveries):
+            close = getattr(resource, "close", None)
+            if callable(close):
+                close()
+
+    app = FastAPI(title="Repo Agent", version=__version__, lifespan=lifespan)
+    install_safeguards(app, settings.api_token)
     app.state.store = store
     app.state.deliveries = deliveries
 
     @app.get("/health", tags=["system"])
     def health() -> dict[str, str]:
         return {"status": "ok", "version": __version__}
+
+    @app.get("/ready", tags=["system"])
+    def ready() -> JSONResponse:
+        """Dependency check: the checkpoint store must answer."""
+        try:
+            store.latest("readiness-probe")
+        except Exception:  # noqa: BLE001  any backend failure means "not ready"
+            return JSONResponse({"status": "unavailable", "store": "down"}, 503)
+        return JSONResponse({"status": "ready", "store": "up"})
 
     @app.get(
         "/api/v1/analyses/{thread_id}/timeline",

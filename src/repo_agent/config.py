@@ -28,8 +28,8 @@ class Settings(BaseSettings):
 
     database_path: Path = Path("data/agent.db")
     # PostgreSQL DSN, e.g. postgresql://user:password@host:5432/db. It holds a
-    # password, so it is a SecretStr and has no default. Used by Alembic and the
-    # PostgreSQL checkpoint adapter; the API still uses database_path (see LLD).
+    # password, so it is a SecretStr and has no default. When set, the API, the
+    # CLIs and Alembic all use PostgreSQL; otherwise they use database_path (SQLite).
     database_url: SecretStr | None = None
     artifact_root: Path = Path("data/artifacts")
     # Bound to loopback by default: the API has no authentication yet.
@@ -51,6 +51,11 @@ class Settings(BaseSettings):
     # checkpoints, never returned by the API, and never passed to subprocesses
     # (their environment is an allow-list, see process.py).
     anthropic_api_key: SecretStr | None = None
+
+    # Bearer token for /api/v1. Set it before exposing the API beyond loopback.
+    # With api_require_token=true the app refuses to start without one.
+    api_token: SecretStr | None = None
+    api_require_token: bool = False
 
     # Model and spend limits. The budget can never exceed MAX_BUDGET_USD ($5)
     # whatever the environment says; the default leaves headroom for estimate error.
@@ -85,6 +90,15 @@ class Settings(BaseSettings):
         raw = value.get_secret_value()
         if not raw.startswith("sk-ant-") or any(char.isspace() for char in raw):
             raise ValueError("anthropic_api_key is not a valid Anthropic key")
+        return value
+
+    @field_validator("api_token")
+    @classmethod
+    def _api_token_strength(cls, value: SecretStr | None) -> SecretStr | None:
+        if value is None or not value.get_secret_value():
+            return None
+        if len(value.get_secret_value()) < 24:
+            raise ValueError("api_token must be at least 24 characters")
         return value
 
     @field_validator("database_url")

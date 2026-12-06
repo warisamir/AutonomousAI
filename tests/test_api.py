@@ -61,3 +61,87 @@ def test_resume_plan_rejects_malformed_commit_sha(store: SQLiteCheckpointStore) 
         "/api/v1/analyses/run-2/resume-plan", params={"current_commit_sha": "xyz"}
     )
     assert response.status_code == 422
+
+
+# --- operational safeguards -------------------------------------------------------
+
+TOKEN = "t" * 30
+
+
+def _secured(tmp_path):  # type: ignore[no-untyped-def]
+    from fastapi.testclient import TestClient
+
+    from repo_agent.api.app import create_app
+    from repo_agent.config import Settings
+
+    settings = Settings(
+        _env_file=None, database_path=tmp_path / "a.db", api_token=TOKEN
+    )
+    return TestClient(create_app(settings))
+
+
+def test_api_routes_need_the_bearer_token_when_configured(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    client = _secured(tmp_path)
+    path = "/api/v1/analyses/t1/timeline"
+
+    assert client.get(path).status_code == 401
+    assert (
+        client.get(path, headers={"Authorization": "Bearer wrong"}).status_code == 401
+    )
+    assert (
+        client.get(path, headers={"Authorization": f"Bearer {TOKEN}"}).status_code
+        == 404
+    )
+    assert client.get("/health").status_code == 200
+    assert client.get("/ready").json() == {"status": "ready", "store": "up"}
+
+
+def test_webhook_keeps_its_own_signature_auth(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    assert _secured(tmp_path).post("/api/v1/webhooks/github").status_code == 503
+
+
+def test_request_ids_are_echoed_when_safe_and_replaced_when_not(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    client = _secured(tmp_path)
+
+    assert (
+        client.get("/health", headers={"X-Request-ID": "abc-12345678"}).headers[
+            "x-request-id"
+        ]
+        == "abc-12345678"
+    )
+    replaced = client.get(
+        "/health", headers={"X-Request-ID": "bad id\nforged"}
+    ).headers["x-request-id"]
+    assert len(replaced) == 32 and "\n" not in replaced
+
+
+def test_access_log_is_json_without_secrets(tmp_path, caplog) -> None:  # type: ignore[no-untyped-def]
+    import json
+    import logging
+
+    client = _secured(tmp_path)
+    with caplog.at_level(logging.INFO, logger="repo_agent.access"):
+        client.get(
+            "/api/v1/analyses/t1/timeline?x=1",
+            headers={"Authorization": f"Bearer {TOKEN}"},
+        )
+
+    entry = json.loads(caplog.records[-1].getMessage())
+    assert entry["status"] == 404 and entry["path"] == "/api/v1/analyses/t1/timeline"
+    assert TOKEN not in caplog.text and "x=1" not in caplog.text
+
+
+def test_short_tokens_and_required_but_missing_token_are_refused(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    import pytest
+
+    from repo_agent.api.app import create_app
+    from repo_agent.config import Settings
+
+    with pytest.raises(ValueError):
+        Settings(_env_file=None, api_token="short")
+    with pytest.raises(RuntimeError):
+        create_app(
+            Settings(
+                _env_file=None, database_path=tmp_path / "b.db", api_require_token=True
+            )
+        )

@@ -58,5 +58,27 @@ jobs:
       - name: Secret scan
         run: python scripts/check_secrets.py --all
 
-      - name: Tests
-        run: pytest -q
+      - name: Tests with coverage
+        run: pytest -q --cov=repo_agent --cov-report=term --cov-report=xml
+
+      - name: Coverage summary
+        if: always()
+        run: |
+          {
+            echo "### Test coverage"
+            python -m coverage report --format=markdown || true
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  dependency-scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+          cache: pip
+      - name: Audit dependencies for known vulnerabilities
+        run: |
+          pip install pip-audit
+          pip-audit .
