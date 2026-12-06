@@ -102,9 +102,12 @@ def run_rca(
         key = finding_key(finding)
         by_key[key] = finding
         classes[key] = validate_and_classify(finding, root)
-    actionable = [
-        key for key, value in sorted(classes.items()) if value is FindingClass.PROBABLE
-    ]
+    # Problems the user reported come first, so the investigation cap never
+    # crowds them out with automatic findings.
+    actionable = sorted(
+        (key for key, value in classes.items() if value is FindingClass.PROBABLE),
+        key=lambda key: (not key.startswith("symptom:"), key),
+    )
     selected = actionable[:MAX_INVESTIGATED]
 
     validation_done = stored.get(WorkflowStage.FINDING_VALIDATION)

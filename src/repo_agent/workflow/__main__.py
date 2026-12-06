@@ -69,6 +69,10 @@ def main(argv: list[str]) -> int:
     )
     parser.add_argument("--ref", help="branch or tag for --repo")
     parser.add_argument("--thread", required=True, help="new thread id")
+    parser.add_argument(
+        "--symptom",
+        help="a problem to find the root cause of, in plain words (any language)",
+    )
     parser.add_argument("--yes", action="store_true", help="confirm spending")
     args = parser.parse_args(argv)
 
@@ -115,7 +119,13 @@ def main(argv: list[str]) -> int:
             # Messages here describe the condition only; they never carry tokens.
             print(f"cannot clone: {type(error).__name__}")
             return 2
-    run_investigation(store, args.thread, root, build_reasoner(settings, root))
+    run_investigation(
+        store,
+        args.thread,
+        root,
+        build_reasoner(settings, root),
+        symptom=(args.symptom or "")[:500] or None,
+    )
 
     report = build_report(store.history(args.thread))
     assert report is not None

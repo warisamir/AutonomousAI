@@ -29,6 +29,11 @@ EXCLUDED_DIRS: frozenset[str] = frozenset(
         "node_modules",
         "build",
         "dist",
+        "target",
+        ".gradle",
+        ".next",
+        "vendor",
+        ".idea",
     }
 )
 

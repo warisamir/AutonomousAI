@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import os
 import re
+import shutil
 import tempfile
 from pathlib import Path
 
@@ -57,6 +58,19 @@ class FixWorkspace:
             raise GitError(f"git {args[0]} failed")
         return done.stdout.strip()
 
+    @property
+    def path(self) -> Path:
+        return self._repo
+
+    def switch(self, branch: str) -> None:
+        self._git("switch", "-q", branch)
+
+    def delete_branch(self, name: str) -> None:
+        """Delete an agent fix branch. Any other branch is refused."""
+        if not name.startswith("agent/fix-"):
+            raise ValueError("only agent fix branches may be deleted")
+        self._git("branch", "-D", name)
+
     def head_sha(self) -> str:
         return self._git("rev-parse", "HEAD")
 
@@ -79,8 +93,20 @@ class FixWorkspace:
             patch_file = Path(scratch) / "fix.patch"
             patch_file.write_text(diff, encoding="utf-8", newline="\n")
             try:
-                self._git("apply", "--check", "--whitespace=nowarn", str(patch_file))
-                self._git("apply", "--index", "--whitespace=nowarn", str(patch_file))
+                self._git(
+                    "apply",
+                    "--check",
+                    "--recount",
+                    "--whitespace=nowarn",
+                    str(patch_file),
+                )
+                self._git(
+                    "apply",
+                    "--index",
+                    "--recount",
+                    "--whitespace=nowarn",
+                    str(patch_file),
+                )
             except GitError:
                 raise PatchApplyError("patch does not apply cleanly") from None
 
@@ -107,3 +133,56 @@ class FixWorkspace:
 
 def _valid_email(value: str) -> bool:
     return bool(re.fullmatch(r"[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+", value))
+
+
+_COPY_IGNORE = shutil.ignore_patterns(
+    ".git",
+    ".venv",
+    "venv",
+    "node_modules",
+    "__pycache__",
+    ".pytest_cache",
+    ".mypy_cache",
+)
+
+
+def prepare_workspace(
+    source: Path, destination: Path, author_name: str, author_email: str
+) -> FixWorkspace:
+    """Make a throwaway git copy of ``source`` to fix in. ``source`` is never modified.
+
+    A git repository is cloned (committed history only). Anything else is copied
+    and given a single baseline commit. The result always has a clean ``main``-like
+    base branch for fix branches to start from.
+    """
+    if destination.exists():
+        raise ValueError("workspace destination already exists")
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    env = build_git_env(None, "file")
+    identity = ["-c", f"user.name={author_name}", "-c", f"user.email={author_email}"]
+    if (source / ".git").exists():
+        done = run_git(
+            [
+                *_SAFE_CONFIG,
+                "clone",
+                "-q",
+                "--no-hardlinks",
+                str(source),
+                str(destination),
+            ],
+            cwd=destination.parent,
+            env=env,
+        )
+        if done.returncode != 0:
+            raise GitError("git clone failed")
+    else:
+        shutil.copytree(source, destination, ignore=_COPY_IGNORE)
+        for args in (
+            ["init", "-q", "-b", "main"],
+            ["add", "-A"],
+            ["commit", "-q", "-m", "baseline"],
+        ):
+            done = run_git([*_SAFE_CONFIG, *identity, *args], cwd=destination, env=env)
+            if done.returncode != 0:
+                raise GitError(f"git {args[0]} failed")
+    return FixWorkspace(destination, author_name, author_email)

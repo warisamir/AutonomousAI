@@ -55,6 +55,17 @@ def classify(finding: Finding) -> FindingClass:
     """Return the class of ``finding`` from its tool, rule and severity alone."""
     if finding.severity == "info":
         return FindingClass.QUALITY
+    if finding.tool == "symptom":
+        # The user reported a problem here: always worth a root-cause pass.
+        return FindingClass.PROBABLE
+    if finding.tool == "heuristic":
+        # Pattern matches are leads. Only the clearly dangerous ones go straight
+        # to analysis; the rest wait for a human to judge them.
+        return (
+            FindingClass.PROBABLE
+            if finding.severity == "high"
+            else FindingClass.POTENTIAL
+        )
     if finding.tool == "ruff":
         if finding.rule_id in _RUFF_DEFECT_CODES:
             return FindingClass.PROBABLE

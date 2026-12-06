@@ -41,7 +41,9 @@ def assess_feasibility(
     reasons: list[str] = []
     if root_cause.verdict is not RootCauseVerdict.CONCLUSIVE:
         reasons.append(f"root cause inconclusive: {root_cause.reason}")
-    if impact.truncated or impact.transitive_total > MAX_FEASIBLE_IMPACT:
+    if not impact.supported:
+        reasons.append("impact analysis is not available for this language")
+    elif impact.truncated or impact.transitive_total > MAX_FEASIBLE_IMPACT:
         reasons.append(
             f"impact too wide: {impact.transitive_total} dependent files "
             f"(limit {MAX_FEASIBLE_IMPACT})"

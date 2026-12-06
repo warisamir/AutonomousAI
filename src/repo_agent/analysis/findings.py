@@ -12,7 +12,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-Tool = Literal["ruff", "bandit", "mypy"]
+Tool = Literal["ruff", "bandit", "mypy", "heuristic", "symptom"]
 Severity = Literal["high", "medium", "low", "info"]
 
 MAX_MESSAGE_CHARS = 500

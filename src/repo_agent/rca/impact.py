@@ -15,6 +15,8 @@ from repo_agent.indexing.models import DependencyGraph
 
 # Reported importers are capped so a utility module cannot blow up a checkpoint.
 MAX_REPORTED_IMPORTERS = 200
+# The dependency graph is built from Python imports only.
+GRAPH_SUFFIXES = (".py",)
 
 
 class ImpactReport(BaseModel):
@@ -25,6 +27,9 @@ class ImpactReport(BaseModel):
     transitive_total: int
     transitive: tuple[str, ...]
     truncated: bool
+    # False when the dependency graph does not cover this file's language, in
+    # which case "no dependents" means "unknown", not "none".
+    supported: bool = True
 
 
 def impact_of(graph: DependencyGraph, path: str) -> ImpactReport:
@@ -49,4 +54,5 @@ def impact_of(graph: DependencyGraph, path: str) -> ImpactReport:
         transitive_total=len(ordered),
         transitive=tuple(ordered[:MAX_REPORTED_IMPORTERS]),
         truncated=len(ordered) > MAX_REPORTED_IMPORTERS,
+        supported=path.endswith(GRAPH_SUFFIXES),
     )

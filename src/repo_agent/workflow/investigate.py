@@ -21,7 +21,9 @@ from pathlib import Path
 from typing import Any
 
 from repo_agent.analysis.findings import Finding, Tool
+from repo_agent.analysis.heuristics import scan_heuristics
 from repo_agent.analysis.runner import AnalysisError, run_analysis
+from repo_agent.analysis.symptom import locate_symptom
 from repo_agent.config import Settings
 from repo_agent.domain.models import Checkpoint
 from repo_agent.domain.ports import CheckpointStore
@@ -57,6 +59,7 @@ def run_investigation(
     thread_id: str,
     root: Path,
     reasoner: Reasoner,
+    symptom: str | None = None,
 ) -> Checkpoint:
     latest = store.latest(thread_id)
     if (
@@ -94,7 +97,11 @@ def run_investigation(
         findings: list[Finding] = []
         tools: dict[str, str] = {}
         dropped = 0
-        for tool in TOOLS:
+        context: RepositoryContext = holder["context"]
+        has_python = context.inventory.count_by_language().get("python", 0) > 0
+        # Python scanners only make sense when there is Python to scan. The
+        # language-independent scanner and the symptom locator always run.
+        for tool in TOOLS if has_python else ():
             try:
                 result = run_analysis(tool, root)
             except AnalysisError:
@@ -103,8 +110,15 @@ def run_investigation(
             tools[tool] = "ok"
             findings.extend(result.findings)
             dropped += result.dropped_out_of_tree
-        if all(status == "failed" for status in tools.values()):
+        # Judged before the language-independent scanner is added: it must not
+        # hide a Python repository whose real scanners all failed.
+        if tools and all(status == "failed" for status in tools.values()):
             raise AnalysisError("every scan tool failed")
+        tools["heuristic"] = "ok"
+        findings.extend(scan_heuristics(root))
+        if symptom:
+            tools["symptom"] = "ok"
+            findings = locate_symptom(root, symptom) + findings
         holder["findings"] = findings
         # Tool messages are not persisted: they can quote repository text.
         kept = findings[:MAX_PERSISTED_FINDINGS]
