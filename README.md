@@ -44,6 +44,8 @@ All settings are environment variables prefixed `REPO_AGENT_`, read from `.env`.
 | `REPO_AGENT_LLM_BUDGET_USD` | spend cap, hard-limited to 5.00 in code |
 | `REPO_AGENT_GITHUB_APP_ID`, `_GITHUB_PRIVATE_KEY_PATH`, `_GITHUB_INSTALLATION_ID` | GitHub App auth |
 | `REPO_AGENT_GITHUB_WEBHOOK_SECRET` | verifies webhook signatures |
+| `REPO_AGENT_INGEST_REPOSITORIES` | comma-separated `owner/name` allow-list for issue ingestion (empty: nothing is queued) |
+| `REPO_AGENT_INGEST_LABEL` | label that triggers an investigation (default `agent-investigate`) |
 
 Local data lives under `data/` (git-ignored): `agent.db` (checkpoints), `llm_budget.db` (spend ledger), `workspaces/` (throwaway fix copies), `targets/` (read-only clones), `artifacts/`.
 
@@ -81,6 +83,12 @@ python -m repo_agent.workflow --local path/to/project --thread demo-1
 python -m repo_agent.workflow --repo owner/name --thread demo-2        # via GitHub App
 python -m repo_agent.workflow --local . --thread demo-3 \
     --symptom "login returns 500 for new users" --yes                  # any language, spends
+```
+
+**Issues as input.** Label an issue `agent-investigate` in a repository listed in `REPO_AGENT_INGEST_REPOSITORIES`; the signed webhook queues it (the API never runs anything). Then run the worker yourself, which fetches the issue, clones, and investigates with the issue text as the symptom:
+
+```bash
+python -m repo_agent.ingestion --max 1 --yes
 ```
 
 **Fix and publish** (Python findings only; needs Docker and a key)
@@ -131,7 +139,8 @@ Ports and adapters throughout; `domain/` knows nothing about FastAPI, databases,
 | Workflow engine (`workflow/engine.py`) | **Implemented** | one durable, resumable stage runner used by investigation, RCA, repair and publish |
 | FastAPI: health, ready, timeline, resume-plan, report, webhook | **Implemented** | bearer auth, request IDs, JSON logs |
 | GitHub App auth, shallow clone, branch/issue reads | **Implemented** | tested against mocks and a local remote, not live GitHub |
-| Signed webhook receiver | **Partial** | verifies and records deliveries; does not act on events yet |
+| Signed webhook receiver | **Implemented** | verifies, deduplicates, and queues labelled issues from allow-listed repositories |
+| Issue ingestion queue and worker | **Implemented** | durable, idempotent per issue; the worker is a CLI, the API never starts a run |
 | Python indexing, dependency graph, file inventory | **Implemented** | other languages are inventoried only |
 | Scanning | **Implemented** | ruff, bandit, mypy for Python; a rule-based scanner and symptom locator for any language |
 | Root-cause analysis with evidence rule | **Implemented** | live Claude runs done on one project; accuracy unmeasured |
@@ -140,7 +149,6 @@ Ports and adapters throughout; `domain/` knows nothing about FastAPI, databases,
 | Docker sandbox and test runner | **Implemented** | Python and pytest only; no network inside |
 | Fix loop, patch policy, independent review | **Implemented** | Python only; not yet run live end to end |
 | Draft-PR publishing | **Implemented** | tested against a local remote and mock API; not live GitHub |
-| Webhook-triggered runs, issue ingestion | **Planned** | issues are readable; nothing triggers a run |
 | Frontend / dashboard | **Not implemented** | |
 
 ## Security assumptions

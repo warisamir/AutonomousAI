@@ -9,6 +9,7 @@ from typing import Any, Protocol
 from repo_agent.domain.models import Checkpoint
 from repo_agent.domain.sandbox import SandboxLimits, SandboxResult
 from repo_agent.domain.stages import ExecutionStatus, WorkflowStage
+from repo_agent.domain.work import WorkItem
 
 
 class CheckpointStore(Protocol):
@@ -48,3 +49,19 @@ class SandboxRunner(Protocol):
         ``SandboxUnavailableError`` if isolation cannot be provided.
         """
         ...
+
+
+class WorkQueue(Protocol):
+    def enqueue(self, item: WorkItem) -> bool:
+        """Queue ``item``. True if new, False if that thread was queued before."""
+        ...
+
+    def claim_next(self) -> WorkItem | None:
+        """Atomically take the oldest PENDING item and mark it RUNNING."""
+        ...
+
+    def finish(self, thread_id: str, error_type: str | None = None) -> None:
+        """Mark a RUNNING item DONE, or FAILED (exception type only) if given."""
+        ...
+
+    def pending_count(self) -> int: ...

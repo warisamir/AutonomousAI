@@ -19,16 +19,19 @@ from repo_agent.api.safeguards import install_safeguards
 from repo_agent.config import Settings
 from repo_agent.domain.identifiers import COMMIT_SHA_PATTERN, THREAD_ID_PATTERN
 from repo_agent.domain.models import Checkpoint
-from repo_agent.domain.ports import CheckpointStore, DeliveryRecorder
+from repo_agent.domain.ports import CheckpointStore, DeliveryRecorder, WorkQueue
 from repo_agent.github.webhook import (
     MAX_WEBHOOK_BYTES,
     is_valid_delivery_id,
     is_valid_event_name,
     verify_signature,
 )
+from repo_agent.ingestion.events import parse_repository_list, work_from_event
 from repo_agent.persistence.postgres_checkpoints import PostgresCheckpointStore
 from repo_agent.persistence.postgres_deliveries import PostgresDeliveryLog
+from repo_agent.persistence.postgres_work_queue import PostgresWorkQueue
 from repo_agent.persistence.sqlite_checkpoints import SQLiteCheckpointStore
+from repo_agent.persistence.sqlite_work_queue import SQLiteWorkQueue
 from repo_agent.persistence.webhook_deliveries import DeliveryLog
 from repo_agent.rca.report import InvestigationReport, build_report
 from repo_agent.security.secrets import install_log_redaction
@@ -66,6 +69,7 @@ def create_app(
     settings: Settings | None = None,
     store: CheckpointStore | None = None,
     deliveries: DeliveryRecorder | None = None,
+    queue: WorkQueue | None = None,
 ) -> FastAPI:
     install_log_redaction()
     settings = settings or Settings()
@@ -76,9 +80,12 @@ def create_app(
         dsn = settings.database_url.get_secret_value()
         store = store or PostgresCheckpointStore(dsn)
         deliveries = deliveries or PostgresDeliveryLog(dsn)
+        queue = queue or PostgresWorkQueue(dsn)
     else:
         store = store or SQLiteCheckpointStore(settings.database_path)
         deliveries = deliveries or DeliveryLog(settings.database_path)
+        queue = queue or SQLiteWorkQueue(settings.database_path)
+    allowed = parse_repository_list(settings.ingest_repositories)
 
     if settings.api_require_token and settings.api_token is None:
         raise RuntimeError("api_require_token is set but api_token is not configured")
@@ -99,6 +106,7 @@ def create_app(
     install_safeguards(app, settings.api_token)
     app.state.store = store
     app.state.deliveries = deliveries
+    app.state.queue = queue
 
     @app.get("/health", tags=["system"])
     def health() -> dict[str, str]:
@@ -175,6 +183,10 @@ def create_app(
             )
 
         if deliveries.record(delivery_id, event):
+            # Queue only; the API never starts an investigation (it can spend money).
+            item = work_from_event(event, body, allowed, settings.ingest_label)
+            if item is not None:
+                queue.enqueue(item)
             return {"status": "accepted"}
         response.status_code = 200  # redelivery of an event already recorded
         return {"status": "duplicate"}

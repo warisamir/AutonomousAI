@@ -52,6 +52,11 @@ class Settings(BaseSettings):
     # (their environment is an allow-list, see process.py).
     anthropic_api_key: SecretStr | None = None
 
+    # Issue ingestion. Nothing is queued unless the repository is listed here
+    # (comma-separated owner/name) and an issue gets the trigger label.
+    ingest_repositories: str = ""
+    ingest_label: str = "agent-investigate"
+
     # Bearer token for /api/v1. Set it before exposing the API beyond loopback.
     # With api_require_token=true the app refuses to start without one.
     api_token: SecretStr | None = None

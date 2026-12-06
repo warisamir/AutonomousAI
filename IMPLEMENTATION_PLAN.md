@@ -175,6 +175,12 @@ Each milestone ends with: passing tests, a recorded checkpoint, and an updated s
 - Tests: `tests/test_engine.py` (6) plus the existing pipeline, investigation, repair and publish suites.
 - Not yet: event-driven starts (webhook or issue ingestion). The engine runs a given step list; nothing yet chooses one from an event.
 
+#### Milestone W2 — Event and issue ingestion (done, pending review)
+- `ingestion/events.py`: a signed `issues` event with action `labeled`, the configured trigger label, and a repository on the allow-list becomes a `WorkItem` (thread `issue-<owner>_<repo>-<n>`). Everything else is ignored; payload fields are type-checked and issue text is never read from the webhook.
+- Queue: `WorkQueue` port with SQLite and PostgreSQL adapters (migration 0003). Enqueue is idempotent per issue; claiming is atomic; failures store the exception type only and are never retried automatically.
+- `ingestion/worker.py` and `python -m repo_agent.ingestion`: claim, fetch the issue, clone, investigate with the redacted, capped issue text as the symptom. Spend plan and `--yes` as for the other CLIs. The API only queues.
+- Tests: `tests/test_ingestion.py`. The PostgreSQL queue tests run only with `REPO_AGENT_TEST_POSTGRES_URL`; the migration has not been run against a live database.
+
 ### Phase 6 — PR Automation
 - Push branch (never the default branch), open PR, store PR URL only after GitHub confirms.
 
