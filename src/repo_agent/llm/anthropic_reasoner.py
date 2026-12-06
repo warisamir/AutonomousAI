@@ -19,17 +19,15 @@ Safety properties (see SECURITY_MODEL.md section 6):
 from __future__ import annotations
 
 import json
-import logging
-import math
 from pathlib import Path
 from typing import Any
 
-import anthropic
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from repo_agent.analysis.findings import Finding
 from repo_agent.config import Settings
-from repo_agent.llm.budget import BudgetExceededError, BudgetLedger
+from repo_agent.llm.budget import BudgetLedger
+from repo_agent.llm.guarded_client import GuardedClaude
 from repo_agent.rca.classify import finding_key
 from repo_agent.rca.evidence import (
     MAX_EVIDENCE_BYTES,
@@ -39,13 +37,10 @@ from repo_agent.rca.evidence import (
 from repo_agent.rca.reasoning import MAX_CLAIM_CHARS, Claim
 from repo_agent.security.secrets import redact
 
-logger = logging.getLogger(__name__)
-
 WINDOW_LINES = 15
 MAX_SNIPPET_CHARS = 4000
 MAX_EVIDENCE_PER_CLAIM = 5
 MAX_EDGE_CASES = 3
-TIMEOUT_SECONDS = 60.0
 
 _SYSTEM = (
     "You are a code-analysis assistant. You will receive one static-analysis "
@@ -93,11 +88,6 @@ class _EdgeReply(BaseModel):
     cases: list[_EdgeCase] = []
 
 
-def _estimate_tokens(text: str) -> int:
-    # Deliberately pessimistic (code averages 3-4 characters per token).
-    return math.ceil(len(text) / 2) + 64
-
-
 def _extract_json(text: str) -> Any | None:
     start, end = text.find("{"), text.rfind("}")
     if start == -1 or end <= start:
@@ -131,22 +121,13 @@ class AnthropicReasoner:
         ledger: BudgetLedger,
         root: Path,
         client: Any | None = None,
+        guard: GuardedClaude | None = None,
     ) -> None:
-        if client is None:
-            key = settings.anthropic_api_key
-            if key is None:
-                raise ValueError("anthropic_api_key is not configured")
-            client = anthropic.Anthropic(
-                api_key=key.get_secret_value(),
-                max_retries=0,  # a retry is a second charge
-                timeout=TIMEOUT_SECONDS,
-            )
-        self._client = client
+        # A shared ``guard`` lets several adapters draw on one call cap and ledger.
+        self._guard = guard or GuardedClaude(settings, ledger, client)
         self._model = settings.anthropic_model
         self._review_model = settings.anthropic_review_model
         self._max_output = settings.llm_max_output_tokens
-        self._calls_left = settings.llm_max_calls_per_run
-        self._ledger = ledger
         self._root = root
 
     # --- Reasoner port -----------------------------------------------------
@@ -196,67 +177,18 @@ class AnthropicReasoner:
     def _ask(
         self, finding: Finding, task: str, max_tokens: int, model: str
     ) -> str | None:
-        key = finding_key(finding)
         window = _snippet(self._root, finding)
         if window is None:
-            return None
-        if self._calls_left <= 0:
-            logger.warning("llm call cap reached for this run (%s)", key)
             return None
         user = redact(
             f"<finding>{finding.tool} {finding.rule_id} at "
             f"{finding.path}:{finding.line}: {finding.message}</finding>\n"
             f"<code>\n{window}\n</code>\n\n{task}"
         )
-        try:
-            reservation = self._ledger.reserve(
-                model, _estimate_tokens(_SYSTEM + user), max_tokens
-            )
-        except BudgetExceededError as error:
-            logger.warning("%s (%s)", error, key)
-            return None
-
-        self._calls_left -= 1
-        try:
-            response = self._client.messages.create(
-                model=model,
-                max_tokens=max_tokens,
-                system=_SYSTEM,
-                messages=[{"role": "user", "content": user}],
-                output_config={"effort": "low"},
-            )
-        except anthropic.APIStatusError as error:
-            if error.status_code < 500 and error.status_code != 408:
-                self._ledger.release(reservation)  # rejected before any work
-            logger.warning("llm call failed: status %s (%s)", error.status_code, key)
-            return None
-        except anthropic.APIConnectionError as error:  # incl. timeouts: may be billed
-            logger.warning("llm call failed: %s (%s)", type(error).__name__, key)
-            return None
-
-        usage = getattr(response, "usage", None)
-        if usage is not None:
-            self._ledger.settle(
-                reservation,
-                int(getattr(usage, "input_tokens", 0))
-                + int(getattr(usage, "cache_creation_input_tokens", 0) or 0)
-                + int(getattr(usage, "cache_read_input_tokens", 0) or 0),
-                int(getattr(usage, "output_tokens", 0)),
-            )
-            logger.info(
-                "llm call: model=%s in=%s out=%s finding=%s",
-                model,
-                getattr(usage, "input_tokens", "?"),
-                getattr(usage, "output_tokens", "?"),
-                key,
-            )
-        # No usage: the full reservation stays charged (fail safe).
-
-        if getattr(response, "stop_reason", None) == "refusal":
-            return None
-        text = "".join(
-            block.text
-            for block in getattr(response, "content", [])
-            if getattr(block, "type", None) == "text"
+        return self._guard.complete(
+            system=_SYSTEM,
+            user=user,
+            model=model,
+            max_tokens=max_tokens,
+            label=finding_key(finding),
         )
-        return text or None
