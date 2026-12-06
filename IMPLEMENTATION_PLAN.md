@@ -153,6 +153,12 @@ Each milestone ends with: passing tests, a recorded checkpoint, and an updated s
 - Isolated branch per investigation, sandboxed test execution, repair loop with a hard iteration cap.
 - Independent review step that can reject the change.
 
+#### Milestone M5.1 — Docker sandbox runner (done, pending review)
+- Port `SandboxRunner` (`domain/ports.py`), value objects `SandboxLimits` / `SandboxResult` / `SandboxUnavailableError` (`domain/sandbox.py`), adapter `sandbox/docker.py`.
+- Each command runs in a fresh container: no network, no image pulls, read-only root, non-root user, no capabilities, `no-new-privileges`, memory (swap off), CPU and process limits, no host environment, and a copy of the repo (never the original, `.git` excluded). A timeout removes the container itself. Output is bounded while streaming, then redacted. If Docker or the image is missing it raises `SandboxUnavailableError`; there is no fallback to the host.
+- Tests: `tests/test_docker_sandbox.py` (32): argument construction, input validation, and real attack probes against a container (network, filesystem, privileges, environment leak, memory, timeout, output flood, secret redaction, original untouched, no leftover containers).
+- Not done: a dedicated sandbox image with pytest (needs a base image pull and a PyPI install, so it needs your go-ahead); tests were run on the `repo-agent-api` image. Repositories with third-party dependencies cannot run offline in the sandbox; handling that is a later, explicit decision.
+
 ### Phase 6 — PR Automation
 - Push branch (never the default branch), open PR, store PR URL only after GitHub confirms.
 
