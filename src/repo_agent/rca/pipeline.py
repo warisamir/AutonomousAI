@@ -20,7 +20,6 @@ refused: the resume policy (``workflow/resume.py``) halts for a human decision.
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -38,6 +37,7 @@ from repo_agent.rca.root_cause import (
     investigate_edge_cases,
     investigate_root_cause,
 )
+from repo_agent.workflow.engine import Step, WorkflowEngine
 
 MAX_INVESTIGATED = 25
 
@@ -168,36 +168,11 @@ def run_rca(
             for key in selected
         }
 
-    steps: list[tuple[WorkflowStage, Callable[[], dict[str, Any]]]] = [
-        (WorkflowStage.FINDING_VALIDATION, validation),
-        (WorkflowStage.ROOT_CAUSE_ANALYSIS, root_cause),
-        (WorkflowStage.IMPACT_ANALYSIS, impact),
-        (WorkflowStage.EDGE_CASE_INVESTIGATION, edge_cases),
-        (WorkflowStage.SOLUTION_FEASIBILITY, feasibility),
+    steps = [
+        Step(WorkflowStage.FINDING_VALIDATION, validation),
+        Step(WorkflowStage.ROOT_CAUSE_ANALYSIS, root_cause),
+        Step(WorkflowStage.IMPACT_ANALYSIS, impact),
+        Step(WorkflowStage.EDGE_CASE_INVESTIGATION, edge_cases),
+        Step(WorkflowStage.SOLUTION_FEASIBILITY, feasibility),
     ]
-    done = latest
-    for stage, produce in steps:
-        if stage in stored:
-            continue  # finished before a crash: reuse, do not repeat or re-pay
-        store.append(
-            thread_id, stage, ExecutionStatus.IN_PROGRESS, commit_sha=commit_sha
-        )
-        try:
-            payload = produce()
-        except Exception as error:
-            store.append(
-                thread_id,
-                stage,
-                ExecutionStatus.FAILED,
-                payload={"error": type(error).__name__},
-                commit_sha=commit_sha,
-            )
-            raise
-        done = store.append(
-            thread_id,
-            stage,
-            ExecutionStatus.COMPLETED,
-            payload=payload,
-            commit_sha=commit_sha,
-        )
-    return done
+    return WorkflowEngine(store).run(thread_id, steps, commit_sha=commit_sha)

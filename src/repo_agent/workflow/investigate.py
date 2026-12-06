@@ -16,7 +16,6 @@ scan stage is recorded FAILED. Stage failures record the exception type only.
 from __future__ import annotations
 
 import subprocess
-from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -32,6 +31,7 @@ from repo_agent.github.clone import CloneRequest, CloneResult, clone_and_checkpo
 from repo_agent.indexing.context import RepositoryContext, build_repository_context
 from repo_agent.rca.pipeline import run_rca
 from repo_agent.rca.reasoning import NullReasoner, Reasoner
+from repo_agent.workflow.engine import Step, WorkflowEngine
 
 TOOLS: tuple[Tool, ...] = ("ruff", "bandit", "mypy")
 # Findings kept in the SCAN_REPOSITORY payload; the total is always recorded.
@@ -132,27 +132,12 @@ def run_investigation(
             ],
         }
 
-    steps: list[tuple[WorkflowStage, Callable[[], dict[str, Any]]]] = [
-        (WorkflowStage.REPOSITORY_UNDERSTANDING, understanding),
-        (WorkflowStage.INDEX_CODEBASE, indexing),
-        (WorkflowStage.SCAN_REPOSITORY, scan),
+    steps = [
+        Step(WorkflowStage.REPOSITORY_UNDERSTANDING, understanding),
+        Step(WorkflowStage.INDEX_CODEBASE, indexing),
+        Step(WorkflowStage.SCAN_REPOSITORY, scan),
     ]
-    for stage, produce in steps:
-        store.append(thread_id, stage, ExecutionStatus.IN_PROGRESS, commit_sha=sha)
-        try:
-            payload = produce()
-        except Exception as error:
-            store.append(
-                thread_id,
-                stage,
-                ExecutionStatus.FAILED,
-                payload={"error": type(error).__name__},
-                commit_sha=sha,
-            )
-            raise
-        store.append(
-            thread_id, stage, ExecutionStatus.COMPLETED, payload=payload, commit_sha=sha
-        )
+    WorkflowEngine(store).run(thread_id, steps, commit_sha=sha)
 
     context = holder["context"]
     return run_rca(store, thread_id, root, holder["findings"], context.graph, reasoner)

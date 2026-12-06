@@ -12,6 +12,7 @@ get a root cause, not a patch.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -25,6 +26,7 @@ from repo_agent.repair.loop import FixOutcome, attempt_fixes
 from repo_agent.repair.ports import FixProposer, FixRequest, PatchReviewer
 from repo_agent.repair.records import FixRecord
 from repo_agent.repair.workspace import prepare_workspace
+from repo_agent.workflow.engine import Step, WorkflowEngine
 
 _S = WorkflowStage
 
@@ -186,26 +188,14 @@ def _write_chain(
         ),
         (_S.VALIDATION_GATES, record.model_dump(mode="json")),
     ]
-    for stage, payload in stages:
-        store.append(
-            thread_id, stage, ExecutionStatus.IN_PROGRESS, commit_sha=commit_sha
-        )
-        store.append(
-            thread_id,
-            stage,
-            ExecutionStatus.COMPLETED,
-            payload=payload,
-            commit_sha=commit_sha,
-        )
+    steps = [Step(stage, _constant(payload)) for stage, payload in stages]
     if not outcome.ready:
-        for stage, payload in (
-            (_S.REPORT_BLOCKER, {"reasons": list(outcome.reasons)}),
-            (_S.BLOCKED, {"reasons": list(outcome.reasons)}),
-        ):
-            store.append(
-                thread_id,
-                stage,
-                ExecutionStatus.COMPLETED,
-                payload=payload,
-                commit_sha=commit_sha,
-            )
+        steps += [
+            Step(_S.REPORT_BLOCKER, _constant({"reasons": list(outcome.reasons)})),
+            Step(_S.BLOCKED, _constant({"reasons": list(outcome.reasons)})),
+        ]
+    WorkflowEngine(store).run(thread_id, steps, commit_sha=commit_sha)
+
+
+def _constant(payload: dict[str, Any]) -> Callable[[], dict[str, Any]]:
+    return lambda: payload

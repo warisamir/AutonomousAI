@@ -128,6 +128,7 @@ Ports and adapters throughout; `domain/` knows nothing about FastAPI, databases,
 | Component | State | Notes |
 |---|---|---|
 | Checkpoints, stage allow-list, resume planning | **Implemented** | SQLite and PostgreSQL |
+| Workflow engine (`workflow/engine.py`) | **Implemented** | one durable, resumable stage runner used by investigation, RCA, repair and publish |
 | FastAPI: health, ready, timeline, resume-plan, report, webhook | **Implemented** | bearer auth, request IDs, JSON logs |
 | GitHub App auth, shallow clone, branch/issue reads | **Implemented** | tested against mocks and a local remote, not live GitHub |
 | Signed webhook receiver | **Partial** | verifies and records deliveries; does not act on events yet |

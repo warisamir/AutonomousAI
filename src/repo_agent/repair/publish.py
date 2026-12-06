@@ -28,6 +28,7 @@ from repo_agent.github.pull_requests import (
 )
 from repo_agent.repair.pr_body import render_pull_request
 from repo_agent.repair.records import FixRecord
+from repo_agent.workflow.engine import Step, WorkflowEngine
 
 
 class PublishError(RuntimeError):
@@ -71,23 +72,10 @@ def publish_fix(
         raise PublishError("the fix did not pass its validation gates")
     require_fix_branch(record.branch)
 
-    sha = gates.commit_sha
-
-    if WorkflowStage.PUSH_BRANCH not in done:
-        _require_untouched_branch(workspace, record.branch, record.commit)
-        _stage(
-            store,
-            thread_id,
-            WorkflowStage.PUSH_BRANCH,
-            sha,
-            lambda: _push(
-                workspace,
-                full_name,
-                record,
-                token_source,
-                git_base_url,
-                allowed_protocols,
-            ),
+    def push() -> dict[str, Any]:
+        _require_untouched_branch(workspace, record.branch or "", record.commit or "")
+        return _push(
+            workspace, full_name, record, token_source, git_base_url, allowed_protocols
         )
 
     def open_pull_request() -> dict[str, Any]:
@@ -98,30 +86,31 @@ def publish_fix(
         )
         return info.model_dump(mode="json")
 
-    existing = done.get(WorkflowStage.CREATE_PR)
-    created = (
-        existing.payload
-        if existing is not None
-        else _stage(store, thread_id, WorkflowStage.CREATE_PR, sha, open_pull_request)
-    )
-    info = PullRequestInfo.model_validate(created)
-    if WorkflowStage.PERSIST_REPORT not in done:
-        _stage(
-            store,
-            thread_id,
+    engine = WorkflowEngine(store)
+    steps = [
+        Step(WorkflowStage.PUSH_BRANCH, push),
+        Step(WorkflowStage.CREATE_PR, open_pull_request),
+        Step(
             WorkflowStage.PERSIST_REPORT,
-            sha,
-            lambda: {"pull_request": info.url, "branch": record.branch},
-        )
-    if WorkflowStage.COMPLETED not in done:
-        store.append(
-            thread_id,
+            lambda: {
+                "pull_request": _pr_url(engine, thread_id),
+                "branch": record.branch,
+            },
+        ),
+        Step(
             WorkflowStage.COMPLETED,
-            ExecutionStatus.COMPLETED,
-            payload={"pull_request": info.url},
-            commit_sha=sha,
-        )
-    return info
+            lambda: {"pull_request": _pr_url(engine, thread_id)},
+        ),
+    ]
+    engine.run(thread_id, steps, commit_sha=gates.commit_sha)
+    return PullRequestInfo.model_validate(
+        engine.completed_payloads(thread_id)[WorkflowStage.CREATE_PR]
+    )
+
+
+def _pr_url(engine: WorkflowEngine, thread_id: str) -> str:
+    payload = engine.completed_payloads(thread_id)[WorkflowStage.CREATE_PR]
+    return str(PullRequestInfo.model_validate(payload).url)
 
 
 def _push(
@@ -142,35 +131,6 @@ def _push(
         allowed_protocols=allowed_protocols,
     )
     return {"branch": record.branch, "commit": record.commit, "approved": True}
-
-
-def _stage(
-    store: CheckpointStore,
-    thread_id: str,
-    stage: WorkflowStage,
-    commit_sha: str | None,
-    produce: Any,
-) -> dict[str, Any]:
-    store.append(thread_id, stage, ExecutionStatus.IN_PROGRESS, commit_sha=commit_sha)
-    try:
-        payload: dict[str, Any] = produce()
-    except Exception as error:
-        store.append(
-            thread_id,
-            stage,
-            ExecutionStatus.FAILED,
-            payload={"error": type(error).__name__},
-            commit_sha=commit_sha,
-        )
-        raise
-    store.append(
-        thread_id,
-        stage,
-        ExecutionStatus.COMPLETED,
-        payload=payload,
-        commit_sha=commit_sha,
-    )
-    return payload
 
 
 def _require_untouched_branch(workspace: Path, branch: str, commit: str) -> None:

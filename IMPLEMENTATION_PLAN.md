@@ -169,6 +169,12 @@ Each milestone ends with: passing tests, a recorded checkpoint, and an updated s
 - `repair/workspace.py`: `FixWorkspace` creates `agent/fix-<thread>-<n>` branches (never the default branch), applies a diff with `--check` then `--index` so only the diff's files are staged, commits as the configured author, refuses attribution trailers, and neutralises repository hooks.
 - Tests: `tests/test_repair_patch.py` (43), against real git.
 
+#### Milestone W1 — Workflow engine (done, pending review)
+- `workflow/engine.py`: `WorkflowEngine.run(thread, steps)` owns the rule "IN_PROGRESS, run, then COMPLETED or FAILED (exception type only)". It consults `plan_resume`: a failed thread halts (`WorkflowHalted`), a terminal thread returns as is, completed stages are skipped so paid work is never repeated, an interrupted stage reruns, and a changed base commit blocks source-modifying stages.
+- The investigation, RCA, repair and publish flows now use it instead of four hand-written loops.
+- Tests: `tests/test_engine.py` (6) plus the existing pipeline, investigation, repair and publish suites.
+- Not yet: event-driven starts (webhook or issue ingestion). The engine runs a given step list; nothing yet chooses one from an event.
+
 ### Phase 6 — PR Automation
 - Push branch (never the default branch), open PR, store PR URL only after GitHub confirms.
 
