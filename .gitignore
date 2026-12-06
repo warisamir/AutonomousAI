@@ -13,3 +13,5 @@ data/
 *.key
 *.p12
 *.pfx
+.coverage
+coverage.xml
