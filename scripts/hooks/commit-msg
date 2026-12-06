@@ -1,0 +1,6 @@
+#!/bin/sh
+# Rejects attribution trailers in commit messages. Active via core.hooksPath.
+if grep -i -E "^(co-authored-by:|generated with)" "$1" >/dev/null 2>&1; then
+  echo "Commit rejected: attribution trailers are not allowed in this repository." >&2
+  exit 1
+fi
