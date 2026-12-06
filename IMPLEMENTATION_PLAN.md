@@ -164,6 +164,11 @@ Each milestone ends with: passing tests, a recorded checkpoint, and an updated s
 - Tests: `tests/test_test_runner.py` (16), including real pytest runs in the real container that confirm the network is unreachable and the project is untouched.
 - Limit: repositories needing third-party packages cannot run offline in this image. Supporting them (a per-repository image built with network access, then run without it) is a separate decision.
 
+#### Milestone M5.3 — Safe patch policy and fix branches (done, pending review)
+- `repair/patch_policy.py`: pure assessment of a model-proposed diff. `REJECTED`: path escapes, `.git`, `.github`, hooks, credential files, renames, mode changes, binary data, symlinks, an added credential-shaped string, or over the limits (40 KB, 5 files, 400 changed lines). `NEEDS_APPROVAL`: migrations, dependency and container files, authentication or security code, file deletions. Reasons never quote the patch.
+- `repair/workspace.py`: `FixWorkspace` creates `agent/fix-<thread>-<n>` branches (never the default branch), applies a diff with `--check` then `--index` so only the diff's files are staged, commits as the configured author, refuses attribution trailers, and neutralises repository hooks.
+- Tests: `tests/test_repair_patch.py` (43), against real git.
+
 ### Phase 6 — PR Automation
 - Push branch (never the default branch), open PR, store PR URL only after GitHub confirms.
 
