@@ -159,6 +159,11 @@ Each milestone ends with: passing tests, a recorded checkpoint, and an updated s
 - Tests: `tests/test_docker_sandbox.py` (32): argument construction, input validation, and real attack probes against a container (network, filesystem, privileges, environment leak, memory, timeout, output flood, secret redaction, original untouched, no leftover containers).
 - Not done: a dedicated sandbox image with pytest (needs a base image pull and a PyPI install, so it needs your go-ahead); tests were run on the `repo-agent-api` image. Repositories with third-party dependencies cannot run offline in the sandbox; handling that is a later, explicit decision.
 
+#### Milestone M5.2 — Test runner and sandbox image (done, pending review)
+- `sandbox/test_runner.py`: runs pytest through the `SandboxRunner` port and returns `TestRunResult` (outcome `PASSED` / `FAILED` / `NO_TESTS` / `ERROR` / `TIMED_OUT`, counts, redacted capped excerpt for the repair loop). `docker/sandbox.Dockerfile` builds `repo-agent-sandbox:1` (Python and pytest only, non-root, no code, no secrets). `Settings.sandbox_image` selects it.
+- Tests: `tests/test_test_runner.py` (16), including real pytest runs in the real container that confirm the network is unreachable and the project is untouched.
+- Limit: repositories needing third-party packages cannot run offline in this image. Supporting them (a per-repository image built with network access, then run without it) is a separate decision.
+
 ### Phase 6 — PR Automation
 - Push branch (never the default branch), open PR, store PR URL only after GitHub confirms.
 

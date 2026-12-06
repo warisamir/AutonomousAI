@@ -57,6 +57,8 @@ class Settings(BaseSettings):
     anthropic_model: str = "claude-sonnet-5-5"
     llm_budget_usd: Decimal = Field(default=Decimal("4.00"), gt=0, le=MAX_BUDGET_USD)
     llm_ledger_path: Path = Path("data/llm_budget.db")
+    # Local image used to run untrusted repository tests (docker/sandbox.Dockerfile).
+    sandbox_image: str = "repo-agent-sandbox:1"
     llm_max_output_tokens: int = Field(default=1500, ge=256, le=4000)
     llm_max_calls_per_run: int = Field(default=60, ge=1, le=500)
 
