@@ -15,6 +15,7 @@ Each milestone ends with: passing tests, a recorded checkpoint, and an updated s
 | M1.5 | FastAPI app factory, `/health`, timeline endpoint over checkpoints | HTTP tests via `httpx` ASGI transport | Done |
 | M1.6 | PostgreSQL adapter + Alembic migrations | Requires Docker Compose running | Done (pending review): 13 adapter tests pass against the real pgvector Postgres; migration `0001` applied |
 | M1.7 | Docker Compose (api, postgres+pgvector, redis) | `docker compose up` healthy | Done (pending review): postgres, redis, migrate (exit 0) and api all healthy |
+| M1.8 | API backend selection: Postgres checkpoints and webhook delivery log when `REPO_AGENT_DATABASE_URL` is set, SQLite otherwise | Backend-selection tests; delivery log tests against real Postgres; dedup survives app restart; Compose api uses Postgres | Done (pending review): 7 tests in `tests/test_postgres_wiring.py`; migration `0002`; full suite 218 passed, 2 skipped |
 
 ### Milestone M3.1 — Python repository indexer (done, pending review)
 - `src/repo_agent/indexing/`: stdlib `ast` based indexer for `.py` files. Records functions, async functions, classes (with enclosing scope), imports, and syntax-error flags.
@@ -115,6 +116,33 @@ Each milestone ends with: passing tests, a recorded checkpoint, and an updated s
 - RCA requires file:line evidence or is marked inconclusive.
 - Impact, edge-case, and feasibility reports persisted.
 
+#### Milestones M4.1 to M4.4 (done, pending review)
+- **M4.1 Validation and classification** (`rca/classify.py`, `rca/evidence.py`): a finding whose file or line is not in the snapshot (stale, absolute, `..`, drive letter, backslash, symlink, over 1 MiB) becomes `HUMAN`. Ruff defect codes, mypy and high-severity Bandit are `PROBABLE`; other Bandit is `POTENTIAL`; the rest is `QUALITY`. `CONFIRMED` is not produced by any rule: it needs a reproduction (Phase 5 sandbox).
+- **M4.2 Root cause and edge cases** (`rca/root_cause.py`, `rca/reasoning.py`): a cause is `CONCLUSIVE` only if every cited `file:line` exists; otherwise `INCONCLUSIVE` and the unsupported claim is not stored. Edge cases keep only verified claims. The default `NullReasoner` proposes nothing, so every cause is inconclusive until an LLM adapter exists.
+- **M4.3 Impact and feasibility** (`rca/impact.py`, `rca/feasibility.py`): reverse dependency walk (cycle-safe, capped at 200 reported files); `NEEDS_HUMAN` if the cause is inconclusive or more than 10 files depend on the target.
+- **M4.4 Pipeline** (`rca/pipeline.py`): `run_rca` requires a completed `SCAN_REPOSITORY` checkpoint, then writes the five RCA stages as checkpoints and stops at `SOLUTION_FEASIBILITY`. Only `PROBABLE` findings are investigated (max 25; overflow is counted). Payloads hold keys, classes and verdicts only: never tool messages or source text. A stage error writes a `FAILED` checkpoint with the exception type only.
+- Tests: `tests/test_rca_classify.py`, `tests/test_rca_reports.py`, `tests/test_rca_pipeline.py`.
+- Not done: a real LLM `Reasoner` adapter (provider undecided), resuming a run after a `FAILED` stage, an API endpoint or worker that calls `run_rca`, and the scan stage that feeds it findings.
+
+#### Milestone M4.5 — Credential guardrails for the Anthropic key (done, pending review)
+- Detector and redactor (`security/secrets.py`), process-wide log redaction, `Settings.anthropic_api_key` as `SecretStr` with errors that never quote input, pre-commit secret scanner (`scripts/`), stricter `.gitignore` and `.dockerignore`, local-only assistant rules (git-ignored), and `SECURITY_MODEL.md` section 6 (policy plus requirements for the future reasoner adapter).
+- Tests: `tests/test_secret_guardrails.py` (30 tests). Full suite 294 passed, 3 skipped.
+- Not done: the Compose `api` service does not receive the key yet (add it when the reasoner adapter exists); GitHub push protection and an Anthropic spend limit are owner actions.
+
+#### Milestone M4.6 — Claude reasoner with a hard $5 budget (done, pending review)
+- `llm/budget.py`: SQLite ledger in integer nano-dollars. Every call reserves its worst-case cost (estimated input plus full `max_tokens` output) under `BEGIN IMMEDIATE`, refuses if total + worst case would pass the cap, then settles to real `usage`. Timeouts and 5xx stay charged; rejected requests are released. Cap cannot exceed $5.00 (code constant and settings validator); default $4.00. Unknown models are refused.
+- `llm/anthropic_reasoner.py`: `Reasoner` adapter. No tools, no retries, no streaming, no refusal fallback (a fallback could run on a pricier model), effort `low`, output capped (default 1500 tokens), 60 calls per run. Input is redacted and size-capped; replies are parsed defensively and their evidence is still verified by `rca/evidence.py`.
+- Pinned `anthropic==0.111.0`. Model is a setting (`claude-sonnet-5-5` default; `claude-haiku-5-5` is about 20x cheaper).
+- Tests: `tests/test_llm_budget.py`, `tests/test_anthropic_reasoner.py` (fake client, no network, no spend). No live call has been made.
+- Not done: nothing calls `AnthropicReasoner` yet (the glue milestone); no live smoke test; `python -m repo_agent.llm.budget` prints spend.
+
+#### Milestones M4.7 and M4.8 — Investigation workflow and report (done, pending review)
+- **M4.7** `workflow/investigate.py`: from a completed `REPOSITORY_CLONE`, writes `REPOSITORY_UNDERSTANDING`, `INDEX_CODEBASE` and `SCAN_REPOSITORY` (ruff, bandit, mypy; one failed tool is recorded and the others still count; all failing fails the stage), persists findings without tool messages (max 500, total always recorded), then runs the RCA stages. `build_reasoner` picks Claude when a key is configured, else the null reasoner. `start_local_thread` records a clearly labelled local source for development without GitHub.
+- **M4.8** `rca/report.py` and `GET /api/v1/analyses/{thread_id}/report`: read-only report from checkpoints. There is deliberately **no endpoint that starts an investigation**: the API has no authentication and every run can spend money. Runs start from the CLI: `python -m repo_agent.workflow --local PATH --thread ID [--yes]`. With a key configured it prints the spend plan and refuses to proceed without `--yes`.
+- LLM claim text is redacted before it is stored.
+- Tests: `tests/test_investigate.py` (11, including real ruff/bandit/mypy on a fixture repo). Full suite 321 passed, 21 skipped (Postgres tests need `REPO_AGENT_TEST_POSTGRES_URL`).
+- Not done: **no live Claude call has been made** (needs the owner's go-ahead); clone-from-GitHub is not yet chained into `run_investigation`; resuming after a `FAILED` stage; real-world accuracy of the causes is unmeasured.
+
 ### Phase 5 — Autonomous Fixing
 - Isolated branch per investigation, sandboxed test execution, repair loop with a hard iteration cap.
 - Independent review step that can reject the change.
@@ -147,7 +175,6 @@ Recorded in `docs/test-runs/` as they are executed (command, working directory, 
 
 ## 5. Next task
 
-Phase 1 foundation is complete pending your review of M1.6 and M1.7. Open items, in order:
-1. Wire `PostgresCheckpointStore` and a Postgres delivery log into `create_app`, behind `REPO_AGENT_DATABASE_URL`. Not done: it would move the webhook log off SQLite too.
-2. Persist analysis findings and call `run_analysis` from a workflow stage. The plan has no milestone ID for this yet, so it needs scope.
-3. Phases 4 to 7 (RCA, autonomous fixing in a sandbox, PR automation, hardening) have no milestone-level scope. Each needs design decisions before work starts, such as the LLM provider and the sandbox runtime.
+Phase 1 foundation is complete pending your review of M1.6 to M1.8. Open items, in order:
+1. Persist analysis findings and call `run_analysis` from a workflow stage. The plan has no milestone ID for this yet, so it needs scope.
+2. Phases 4 to 7 (RCA, autonomous fixing in a sandbox, PR automation, hardening) have no milestone-level scope. Each needs design decisions before work starts, such as the LLM provider and the sandbox runtime.

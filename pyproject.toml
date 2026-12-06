@@ -19,6 +19,7 @@ dependencies = [
     "psycopg[binary]==3.3.9",
     "SQLAlchemy==2.0.51",
     "alembic==1.20.1",
+    "anthropic==0.111.0",
 ]
 
 [project.optional-dependencies]

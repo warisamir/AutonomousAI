@@ -241,7 +241,8 @@ never include response bodies, git output, keys, or tokens.
 
 | Field | Purpose |
 |---|---|
-| `database_path` | SQLite file for checkpoints and deliveries (default `data/agent.db`) |
+| `database_path` | SQLite file for checkpoints and deliveries (default `data/agent.db`). Used only when `database_url` is unset |
+| `database_url` | PostgreSQL DSN. When set, `create_app` uses `PostgresCheckpointStore` and `PostgresDeliveryLog` for both stores (never a mix) |
 | `artifact_root` | Root for artifacts (default `data/artifacts`) |
 | `github_webhook_secret` | HMAC secret. Unset means the webhook returns 503 |
 | `github_app_id`, `github_private_key_path`, `github_installation_id` | App auth |

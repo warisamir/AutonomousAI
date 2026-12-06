@@ -58,8 +58,8 @@ services:
     build: .
     restart: unless-stopped
     environment:
-      # The API still stores checkpoints in SQLite (see docs/LOW_LEVEL_DESIGN.md).
-      REPO_AGENT_DATABASE_PATH: /data/agent.db
+      # Checkpoints and webhook deliveries live in PostgreSQL.
+      REPO_AGENT_DATABASE_URL: postgresql://repo_agent:${POSTGRES_PASSWORD}@postgres:5432/repo_agent
       # Listen on all interfaces inside the container only; the host port is loopback.
       REPO_AGENT_API_HOST: 0.0.0.0
     ports:

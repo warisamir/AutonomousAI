@@ -27,3 +27,9 @@ class CheckpointStore(Protocol):
     def history(self, thread_id: str) -> list[Checkpoint]:
         """Return all checkpoints for ``thread_id`` in ascending sequence order."""
         ...
+
+
+class DeliveryRecorder(Protocol):
+    def record(self, delivery_id: str, event: str) -> bool:
+        """Store a webhook delivery ID once. True if new, False if already seen."""
+        ...

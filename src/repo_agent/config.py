@@ -6,12 +6,14 @@ values here: a missing secret must fail at startup, not at first use.
 
 from __future__ import annotations
 
+from decimal import Decimal
 from pathlib import Path
 
-from pydantic import SecretStr, field_validator
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from repo_agent.domain.identifiers import require_https_url
+from repo_agent.llm.budget import MAX_BUDGET_USD, PRICES
 
 
 class Settings(BaseSettings):
@@ -19,6 +21,9 @@ class Settings(BaseSettings):
         env_prefix="REPO_AGENT_",
         env_file=".env",
         extra="ignore",
+        # Validation errors must never quote the offending value: for a secret
+        # field that would print the secret into logs and tracebacks.
+        hide_input_in_errors=True,
     )
 
     database_path: Path = Path("data/agent.db")
@@ -40,6 +45,37 @@ class Settings(BaseSettings):
     github_api_base_url: str = "https://api.github.com"
     # Without this secret the webhook endpoint refuses every delivery (fail closed).
     github_webhook_secret: SecretStr | None = None
+
+    # Anthropic API key for the reasoning adapter. SecretStr masks it in repr,
+    # str and model dumps. It exists only here: it is never written to
+    # checkpoints, never returned by the API, and never passed to subprocesses
+    # (their environment is an allow-list, see process.py).
+    anthropic_api_key: SecretStr | None = None
+
+    # Model and spend limits. The budget can never exceed MAX_BUDGET_USD ($5)
+    # whatever the environment says; the default leaves headroom for estimate error.
+    anthropic_model: str = "claude-sonnet-5-5"
+    llm_budget_usd: Decimal = Field(default=Decimal("4.00"), gt=0, le=MAX_BUDGET_USD)
+    llm_ledger_path: Path = Path("data/llm_budget.db")
+    llm_max_output_tokens: int = Field(default=1500, ge=256, le=4000)
+    llm_max_calls_per_run: int = Field(default=60, ge=1, le=500)
+
+    @field_validator("anthropic_model")
+    @classmethod
+    def _known_model(cls, value: str) -> str:
+        if value not in PRICES:
+            raise ValueError(f"anthropic_model must be one of {sorted(PRICES)}")
+        return value
+
+    @field_validator("anthropic_api_key")
+    @classmethod
+    def _anthropic_key_shape(cls, value: SecretStr | None) -> SecretStr | None:
+        if value is None or not value.get_secret_value():
+            return None  # an empty value in .env means "not configured"
+        raw = value.get_secret_value()
+        if not raw.startswith("sk-ant-") or any(char.isspace() for char in raw):
+            raise ValueError("anthropic_api_key is not a valid Anthropic key")
+        return value
 
     @field_validator("github_api_base_url")
     @classmethod

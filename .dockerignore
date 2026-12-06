@@ -10,3 +10,7 @@ tests
 .ruff_cache
 .mypy_cache
 .qodo
+.env.*
+*.pem
+*.key
+scripts

@@ -5,3 +5,11 @@ __pycache__/
 *.egg-info/
 data/
 .env
+
+# Secrets: never commit. Only .env.example (placeholders) is tracked.
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx

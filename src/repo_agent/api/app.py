@@ -14,15 +14,19 @@ from repo_agent import __version__
 from repo_agent.config import Settings
 from repo_agent.domain.identifiers import COMMIT_SHA_PATTERN, THREAD_ID_PATTERN
 from repo_agent.domain.models import Checkpoint
-from repo_agent.domain.ports import CheckpointStore
+from repo_agent.domain.ports import CheckpointStore, DeliveryRecorder
 from repo_agent.github.webhook import (
     MAX_WEBHOOK_BYTES,
     is_valid_delivery_id,
     is_valid_event_name,
     verify_signature,
 )
+from repo_agent.persistence.postgres_checkpoints import PostgresCheckpointStore
+from repo_agent.persistence.postgres_deliveries import PostgresDeliveryLog
 from repo_agent.persistence.sqlite_checkpoints import SQLiteCheckpointStore
 from repo_agent.persistence.webhook_deliveries import DeliveryLog
+from repo_agent.rca.report import InvestigationReport, build_report
+from repo_agent.security.secrets import install_log_redaction
 from repo_agent.workflow.resume import ResumePlan, plan_resume
 
 ThreadId = Annotated[str, Path(pattern=THREAD_ID_PATTERN)]
@@ -56,11 +60,20 @@ async def _read_limited_body(request: Request) -> bytes:
 def create_app(
     settings: Settings | None = None,
     store: CheckpointStore | None = None,
-    deliveries: DeliveryLog | None = None,
+    deliveries: DeliveryRecorder | None = None,
 ) -> FastAPI:
+    install_log_redaction()
     settings = settings or Settings()
-    store = store or SQLiteCheckpointStore(settings.database_path)
-    deliveries = deliveries or DeliveryLog(settings.database_path)
+    # One backend for both stores: PostgreSQL when REPO_AGENT_DATABASE_URL is
+    # set, otherwise the SQLite file. Mixing them would split one investigation's
+    # state across two databases.
+    if settings.database_url is not None:
+        dsn = settings.database_url.get_secret_value()
+        store = store or PostgresCheckpointStore(dsn)
+        deliveries = deliveries or PostgresDeliveryLog(dsn)
+    else:
+        store = store or SQLiteCheckpointStore(settings.database_path)
+        deliveries = deliveries or DeliveryLog(settings.database_path)
 
     app = FastAPI(title="Repo Agent", version=__version__)
     app.state.store = store
@@ -90,6 +103,19 @@ def create_app(
         thread_id: ThreadId, current_commit_sha: CommitSha = None
     ) -> ResumePlan:
         return plan_resume(store, thread_id, current_commit_sha)
+
+    @app.get(
+        "/api/v1/analyses/{thread_id}/report",
+        tags=["analyses"],
+        response_model=InvestigationReport,
+    )
+    def report(thread_id: ThreadId) -> InvestigationReport:
+        """Read-only RCA report from stored checkpoints. It never starts analysis
+        or calls an LLM: the API has no authentication, so nothing here can spend money."""
+        built = build_report(store.history(thread_id))
+        if built is None:
+            raise HTTPException(status_code=404, detail="no checkpoints for thread")
+        return built
 
     @app.post("/api/v1/webhooks/github", tags=["webhooks"], status_code=202)
     async def github_webhook(request: Request, response: Response) -> dict[str, str]:
