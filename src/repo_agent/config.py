@@ -62,6 +62,11 @@ class Settings(BaseSettings):
     llm_ledger_path: Path = Path("data/llm_budget.db")
     # Local image used to run untrusted repository tests (docker/sandbox.Dockerfile).
     sandbox_image: str = "repo-agent-sandbox:1"
+    # Where fix attempts are made: throwaway copies, never the original project.
+    repair_workspace_dir: Path = Path("data/workspaces")
+    # Identity on fix commits. Override with your own in .env if you prefer.
+    git_author_name: str = "repo-agent"
+    git_author_email: str = "repo-agent@example.invalid"
     llm_max_output_tokens: int = Field(default=1500, ge=256, le=4000)
     llm_max_calls_per_run: int = Field(default=60, ge=1, le=500)
 

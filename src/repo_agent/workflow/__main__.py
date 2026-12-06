@@ -34,6 +34,13 @@ from repo_agent.workflow.investigate import (
 )
 
 
+def open_store(settings: Settings) -> CheckpointStore:
+    """PostgreSQL when a database URL is configured, otherwise the local SQLite file."""
+    if settings.database_url is not None:
+        return PostgresCheckpointStore(settings.database_url.get_secret_value())
+    return SQLiteCheckpointStore(settings.database_path)
+
+
 def _clone_from_github(
     settings: Settings, store: CheckpointStore, args: argparse.Namespace
 ) -> Path:
@@ -87,11 +94,7 @@ def main(argv: list[str]) -> int:
             print("--local is not a directory")
             return 2
 
-    store = (
-        PostgresCheckpointStore(settings.database_url.get_secret_value())
-        if settings.database_url is not None
-        else SQLiteCheckpointStore(settings.database_path)
-    )
+    store = open_store(settings)
     if store.latest(args.thread) is not None:
         print("thread already exists; choose a new id")
         return 2
