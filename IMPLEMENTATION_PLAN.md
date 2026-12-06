@@ -143,6 +143,12 @@ Each milestone ends with: passing tests, a recorded checkpoint, and an updated s
 - Tests: `tests/test_investigate.py` (11, including real ruff/bandit/mypy on a fixture repo). Full suite 321 passed, 21 skipped (Postgres tests need `REPO_AGENT_TEST_POSTGRES_URL`).
 - Not done: **no live Claude call has been made** (needs the owner's go-ahead); clone-from-GitHub is not yet chained into `run_investigation`; resuming after a `FAILED` stage; real-world accuracy of the causes is unmeasured.
 
+#### Milestone M4.9 — GitHub clone chained into the investigation (done, pending review)
+- `start_github_thread` records START and REPOSITORY_CONNECT, then clones and records REPOSITORY_CLONE with the cloned commit, which every later stage carries. CLI: `python -m repo_agent.workflow --repo owner/name [--ref REF] --thread ID`; exactly one of `--local` or `--repo`.
+- Resume after a crash is covered (finished stages are reused, paid claims are not requested again). A `FAILED` stage halts for a human decision, as the resume policy already requires.
+- Tests: `tests/test_github_investigation.py` against a file-based stand-in remote. **Not tested against real GitHub**: the App token exchange and the HTTPS clone were never exercised live.
+- Phase 4 is complete apart from the live Claude smoke run, which needs the owner's go-ahead.
+
 ### Phase 5 — Autonomous Fixing
 - Isolated branch per investigation, sandboxed test execution, repair loop with a hard iteration cap.
 - Independent review step that can reject the change.
@@ -176,5 +182,4 @@ Recorded in `docs/test-runs/` as they are executed (command, working directory, 
 ## 5. Next task
 
 Phase 1 foundation is complete pending your review of M1.6 to M1.8. Open items, in order:
-1. Persist analysis findings and call `run_analysis` from a workflow stage. The plan has no milestone ID for this yet, so it needs scope.
-2. Phases 4 to 7 (RCA, autonomous fixing in a sandbox, PR automation, hardening) have no milestone-level scope. Each needs design decisions before work starts, such as the LLM provider and the sandbox runtime.
+1. Phases 5 to 7 (RCA, autonomous fixing in a sandbox, PR automation, hardening) have no milestone-level scope. Each needs design decisions before work starts, such as the LLM provider and the sandbox runtime.

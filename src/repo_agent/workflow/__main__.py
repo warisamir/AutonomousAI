@@ -13,6 +13,14 @@ from pathlib import Path
 
 from repo_agent.config import Settings
 from repo_agent.domain.identifiers import is_valid_thread_id
+from repo_agent.domain.ports import CheckpointStore
+from repo_agent.github.auth import (
+    GitHubAuthError,
+    GitHubConfigError,
+    InstallationTokenProvider,
+    load_app_credentials,
+)
+from repo_agent.github.clone import CloneError, CloneRequest
 from repo_agent.llm.budget import BudgetLedger, nano_to_usd
 from repo_agent.persistence.postgres_checkpoints import PostgresCheckpointStore
 from repo_agent.persistence.sqlite_checkpoints import SQLiteCheckpointStore
@@ -21,15 +29,45 @@ from repo_agent.security.secrets import install_log_redaction
 from repo_agent.workflow.investigate import (
     build_reasoner,
     run_investigation,
+    start_github_thread,
     start_local_thread,
 )
 
 
+def _clone_from_github(
+    settings: Settings, store: CheckpointStore, args: argparse.Namespace
+) -> Path:
+    if settings.github_installation_id is None:
+        raise GitHubConfigError("github installation id is not configured")
+    credentials = load_app_credentials(
+        settings.github_app_id, settings.github_private_key_path
+    )
+    provider = InstallationTokenProvider(
+        credentials,
+        settings.github_installation_id,
+        base_url=settings.github_api_base_url,
+    )
+    try:
+        request = CloneRequest(
+            full_name=args.repo,
+            thread_id=args.thread,
+            workspace_root=settings.artifact_root / "workspaces",
+            token=provider.get_token(),
+            ref=args.ref,
+        )
+        return start_github_thread(store, request).workspace
+    finally:
+        provider.close()
+
+
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="repo_agent.workflow")
-    parser.add_argument(
-        "--local", type=Path, required=True, help="directory to analyse"
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("--local", type=Path, help="directory already on disk")
+    source.add_argument(
+        "--repo", help="GitHub repository, owner/name (needs a GitHub App)"
     )
+    parser.add_argument("--ref", help="branch or tag for --repo")
     parser.add_argument("--thread", required=True, help="new thread id")
     parser.add_argument("--yes", action="store_true", help="confirm spending")
     args = parser.parse_args(argv)
@@ -39,10 +77,11 @@ def main(argv: list[str]) -> int:
     if not is_valid_thread_id(args.thread):
         print("invalid thread id")
         return 2
-    root = args.local.resolve()
-    if not root.is_dir():
-        print("--local is not a directory")
-        return 2
+    if args.local is not None:
+        root = args.local.resolve()
+        if not root.is_dir():
+            print("--local is not a directory")
+            return 2
 
     store = (
         PostgresCheckpointStore(settings.database_url.get_secret_value())
@@ -67,7 +106,15 @@ def main(argv: list[str]) -> int:
     else:
         print("No API key configured: running without Claude (causes inconclusive).")
 
-    start_local_thread(store, args.thread, root)
+    if args.local is not None:
+        start_local_thread(store, args.thread, root)
+    else:
+        try:
+            root = _clone_from_github(settings, store, args)
+        except (GitHubConfigError, GitHubAuthError, CloneError, ValueError) as error:
+            # Messages here describe the condition only; they never carry tokens.
+            print(f"cannot clone: {type(error).__name__}")
+            return 2
     run_investigation(store, args.thread, root, build_reasoner(settings, root))
 
     report = build_report(store.history(args.thread))

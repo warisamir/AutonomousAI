@@ -26,6 +26,7 @@ from repo_agent.config import Settings
 from repo_agent.domain.models import Checkpoint
 from repo_agent.domain.ports import CheckpointStore
 from repo_agent.domain.stages import ExecutionStatus, WorkflowStage
+from repo_agent.github.clone import CloneRequest, CloneResult, clone_and_checkpoint
 from repo_agent.indexing.context import RepositoryContext, build_repository_context
 from repo_agent.rca.pipeline import run_rca
 from repo_agent.rca.reasoning import NullReasoner, Reasoner
@@ -166,6 +167,24 @@ def start_local_thread(
         payload={"source": source_label},
         commit_sha=_git_head(root),
     )
+
+
+def start_github_thread(store: CheckpointStore, request: CloneRequest) -> CloneResult:
+    """Record START and REPOSITORY_CONNECT, then clone and record REPOSITORY_CLONE.
+
+    The clone checkpoint carries the cloned commit, so every later stage and
+    the resume rules know exactly which snapshot was analysed. The request is
+    validated before the first checkpoint, so a bad name or ref writes nothing.
+    A failed clone is recorded as a FAILED stage and re-raised (``CloneError``).
+    """
+    store.append(request.thread_id, WorkflowStage.START, ExecutionStatus.COMPLETED)
+    store.append(
+        request.thread_id,
+        WorkflowStage.REPOSITORY_CONNECT,
+        ExecutionStatus.COMPLETED,
+        payload={"repository": request.full_name},
+    )
+    return clone_and_checkpoint(store, request)
 
 
 def _git_head(root: Path) -> str | None:
