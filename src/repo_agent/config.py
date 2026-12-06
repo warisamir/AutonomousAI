@@ -82,6 +82,13 @@ class Settings(BaseSettings):
             raise ValueError("anthropic_api_key is not a valid Anthropic key")
         return value
 
+    @field_validator("database_url")
+    @classmethod
+    def _empty_database_url_is_unset(cls, value: SecretStr | None) -> SecretStr | None:
+        if value is None or not value.get_secret_value().strip():
+            return None  # an empty value means "use the local SQLite store"
+        return value
+
     @field_validator("github_api_base_url")
     @classmethod
     def _https_only(cls, value: str) -> str:

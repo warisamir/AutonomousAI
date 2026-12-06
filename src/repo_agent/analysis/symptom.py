@@ -25,6 +25,8 @@ from repo_agent.indexing.walk import walk_repository
 
 MAX_SYMPTOM_CHARS = 500
 MAX_LOCATIONS = 3
+TEST_PATH_FACTOR = 0.5  # tests mention the same words but are rarely where the fault is
+_DECLARATION = re.compile(r"^\s*(import|package|using|from|#include|use|require)\b")
 MIN_WORD = 4
 _WORDS = re.compile(r"[A-Za-z][a-z]+|[A-Z]+(?![a-z])|\d+")
 _STOP = frozenset(
@@ -107,7 +109,7 @@ def locate_symptom(
         best_line, best_hits = 0, 0
         file_hits: set[str] = set()
         for number, line in enumerate(text.splitlines(), start=1):
-            if len(line) > MAX_LINE_CHARS:
+            if len(line) > MAX_LINE_CHARS or _DECLARATION.match(line):
                 continue
             hits = wanted.keys() & set(words_of(line))
             file_hits |= hits
@@ -117,6 +119,8 @@ def locate_symptom(
             continue
         # Reward distinct matching words across the whole file, then the best line.
         score = path_hits * 2 + len(file_hits) + best_hits * 1.5
+        if _is_test_path(walked.rel_path):
+            score *= TEST_PATH_FACTOR
         scored.append((score, walked.rel_path, best_line or 1))
     scored.sort(key=lambda item: (-item[0], item[1]))
     return [
@@ -130,3 +134,14 @@ def locate_symptom(
         )
         for _, path, line in scored[:limit]
     ]
+
+
+def _is_test_path(path: str) -> bool:
+    lowered = path.lower()
+    return any(
+        part in ("test", "tests", "__tests__", "spec") for part in lowered.split("/")
+    ) or (
+        lowered.rsplit("/", 1)[-1].startswith("test")
+        or "test." in lowered
+        or "spec." in lowered
+    )

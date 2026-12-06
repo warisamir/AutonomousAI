@@ -161,3 +161,11 @@ def test_timeline_reads_from_postgres(clean: None) -> None:
 
     assert response.status_code == 200
     assert [item["stage"] for item in response.json()] == ["START"]
+
+
+def test_empty_database_url_means_sqlite(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    from repo_agent.config import Settings
+
+    monkeypatch.setenv("REPO_AGENT_DATABASE_URL", "")
+
+    assert Settings(_env_file=None).database_url is None

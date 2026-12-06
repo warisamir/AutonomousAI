@@ -154,3 +154,20 @@ def test_impact_is_unknown_outside_python_and_needs_a_human() -> None:
     assert report.verdict is Feasibility.NEEDS_HUMAN
     assert "not available for this language" in report.reasons[0]
     assert assess_feasibility(cause, py).verdict is Feasibility.FEASIBLE
+
+
+def test_symptom_skips_import_lines_and_prefers_production_code(tmp_path: Path) -> None:
+    _write(
+        tmp_path,
+        "src/Engine.java",
+        "import budget.alert.threshold;\nclass E {}\nvoid alertThresholdBudget() {}\n",
+    )
+    _write(
+        tmp_path,
+        "src/test/EngineTest.java",
+        "void alertThresholdBudget() {}\nvoid alertThresholdBudget2() {}\n",
+    )
+
+    found = locate_symptom(tmp_path, "alert threshold budget")
+
+    assert found[0].path == "src/Engine.java" and found[0].line == 3
