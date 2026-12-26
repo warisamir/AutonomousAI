@@ -42,6 +42,7 @@ All settings are environment variables prefixed `REPO_AGENT_`, read from `.env`.
 | `REPO_AGENT_API_REQUIRE_TOKEN` | `true` makes the API refuse to start without a token |
 | `REPO_AGENT_ANTHROPIC_API_KEY` | enables Claude reasoning |
 | `REPO_AGENT_LLM_BUDGET_USD` | spend cap, hard-limited to 5.00 in code |
+| `REPO_AGENT_LLM_CODE_SEARCH` | `true` adds semantic code search and lets the model call read-only code tools (default `false`; see below) |
 | `REPO_AGENT_GITHUB_APP_ID`, `_GITHUB_PRIVATE_KEY_PATH`, `_GITHUB_INSTALLATION_ID` | GitHub App auth |
 | `REPO_AGENT_GITHUB_WEBHOOK_SECRET` | verifies webhook signatures |
 | `REPO_AGENT_INGEST_REPOSITORIES` | comma-separated `owner/name` allow-list for issue ingestion (empty: nothing is queued) |
@@ -83,6 +84,12 @@ python -m repo_agent.workflow --local path/to/project --thread demo-1
 python -m repo_agent.workflow --repo owner/name --thread demo-2        # via GitHub App
 python -m repo_agent.workflow --local . --thread demo-3 \
     --symptom "login returns 500 for new users" --yes                  # any language, spends
+```
+
+**Semantic code search** (optional). With `REPO_AGENT_LLM_CODE_SEARCH=true`, source files are split into chunks and embedded on your CPU with a small code model ([`potion-code-16M`](https://huggingface.co/minishlab/potion-code-16M), about 60 MB, downloaded once). A reported symptom then retrieves the code closest to it in meaning, and while looking for a cause Claude can call `search_code` and `read_code` for more. Embedding is local and free; each tool round is one more paid request under the same budget.
+
+```bash
+pip install -e ".[search]"
 ```
 
 **Issues as input.** Label an issue `agent-investigate` in a repository listed in `REPO_AGENT_INGEST_REPOSITORIES`; the signed webhook queues it (the API never runs anything). Then run the worker yourself, which fetches the issue, clones, and investigates with the issue text as the symptom:
@@ -146,6 +153,7 @@ Ports and adapters throughout; `domain/` knows nothing about FastAPI, databases,
 | Root-cause analysis with evidence rule | **Implemented** | live Claude runs done on one project; accuracy unmeasured |
 | Impact analysis | **Implemented** | exact import graph for Python; an approximate reference scan for other languages |
 | Multi-file investigation | **Implemented (offline-tested)** | the model sees the flagged code plus windows from files sharing rare identifiers; evidence may cite only lines it was shown. Not yet re-measured on a live run |
+| Semantic code search and code tools (`retrieval/`, `llm/code_tools.py`) | **Implemented** | opt-in; in-memory vector index, bounded tool loop. Tried live on three known problems in this repository; accuracy otherwise unmeasured |
 | Docker sandbox and test runner | **Implemented** | Python and pytest only; no network inside |
 | Fix loop, patch policy, independent review | **Implemented** | Python only; not yet run live end to end |
 | Draft-PR publishing | **Implemented** | tested against a local remote and mock API; not live GitHub |

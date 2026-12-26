@@ -18,3 +18,11 @@ def db_path(tmp_path: Path) -> Path:
 @pytest.fixture
 def store(db_path: Path) -> SQLiteCheckpointStore:
     return SQLiteCheckpointStore(db_path)
+
+
+@pytest.fixture(autouse=True)
+def _no_shared_llm_cache(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Tests must never read or write the real response cache, and they pin the
+    classic strong-only routing unless a test opts in to cheap-first."""
+    monkeypatch.setenv("REPO_AGENT_LLM_CACHE_ENABLED", "false")
+    monkeypatch.setenv("REPO_AGENT_LLM_CAUSE_STRATEGY", "strong-only")

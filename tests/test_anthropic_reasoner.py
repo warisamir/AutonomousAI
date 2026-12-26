@@ -220,7 +220,7 @@ def test_request_has_no_tools_no_retries_and_capped_output(
 
     call = client.calls[0]
     assert "tools" not in call and "tool_choice" not in call
-    assert call["max_tokens"] == 1200
+    assert call["max_tokens"] == 700  # per-task cap, below the global ceiling
     assert call["model"] == "claude-sonnet-5-5"
     assert call["output_config"] == {"effort": "low"}
 

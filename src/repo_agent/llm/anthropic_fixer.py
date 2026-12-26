@@ -16,6 +16,7 @@ from pathlib import Path
 
 from repo_agent.config import Settings
 from repo_agent.llm.guarded_client import GuardedClaude
+from repo_agent.llm.router import ModelRouter, Task
 from repo_agent.rca.classify import finding_key
 from repo_agent.repair.ports import FixRequest, ReviewVerdict
 from repo_agent.security.secrets import redact
@@ -80,10 +81,7 @@ def parse_review(reply: str | None) -> ReviewVerdict:
 class AnthropicFixProposer:
     def __init__(self, settings: Settings, guard: GuardedClaude, root: Path) -> None:
         self._guard = guard
-        self._model = settings.anthropic_model
-        self._max_output = min(
-            4000, max(settings.llm_max_output_tokens, MIN_DIFF_TOKENS)
-        )
+        self._route = ModelRouter(settings).route(Task.FIX)
         self._root = root
 
     def propose(self, request: FixRequest) -> str | None:
@@ -103,8 +101,8 @@ class AnthropicFixProposer:
         reply = self._guard.complete(
             system=_AUTHOR_SYSTEM,
             user=user,
-            model=self._model,
-            max_tokens=self._max_output,
+            model=self._route.model,
+            max_tokens=self._route.max_tokens,
             label="fix:" + finding_key(request.finding),
         )
         return extract_diff(reply) if reply else None
@@ -113,7 +111,7 @@ class AnthropicFixProposer:
 class AnthropicPatchReviewer:
     def __init__(self, settings: Settings, guard: GuardedClaude) -> None:
         self._guard = guard
-        self._model = settings.anthropic_review_model
+        self._route = ModelRouter(settings).route(Task.REVIEW)
 
     def review(
         self, request: FixRequest, diff: str, test_summary: str
@@ -127,8 +125,8 @@ class AnthropicPatchReviewer:
         reply = self._guard.complete(
             system=_REVIEW_SYSTEM,
             user=user,
-            model=self._model,
-            max_tokens=600,
+            model=self._route.model,
+            max_tokens=self._route.max_tokens,
             label="review:" + finding_key(request.finding),
         )
         return parse_review(reply)

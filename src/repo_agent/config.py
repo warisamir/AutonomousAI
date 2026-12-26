@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from decimal import Decimal
 from pathlib import Path
+from typing import Literal
 
 from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -79,6 +80,17 @@ class Settings(BaseSettings):
     git_author_email: str = "repo-agent@example.invalid"
     llm_max_output_tokens: int = Field(default=1500, ge=256, le=4000)
     llm_max_calls_per_run: int = Field(default=60, ge=1, le=500)
+    # "cheap-first": the cheap model tries each root cause and the strong model
+    # is paid for only when that fails. "strong-only": always the strong model.
+    llm_cause_strategy: Literal["cheap-first", "strong-only"] = "cheap-first"
+    # Identical requests are answered from a local cache at no cost.
+    llm_cache_enabled: bool = True
+    llm_cache_path: Path = Path("data/llm_cache.db")
+    # Semantic code search and read-only code tools for root-cause analysis. Off
+    # by default: it needs the "search" extra, and each tool round is one more
+    # paid request (still under the call cap and the budget).
+    llm_code_search: bool = False
+    llm_max_tool_rounds: int = Field(default=3, ge=1, le=8)
 
     @field_validator("anthropic_model", "anthropic_review_model")
     @classmethod

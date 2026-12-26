@@ -30,6 +30,13 @@ dev = [
     "mypy==2.1.0",
     "bandit==1.9.2",
     "pytest-cov==7.1.0",
+    "numpy==2.4.6",
+]
+# Local embeddings for semantic code search (REPO_AGENT_LLM_CODE_SEARCH=true).
+search = [
+    "model2vec==0.13.0",
+    "huggingface-hub>=1.0.0",
+    "numpy==2.4.6",
 ]
 
 [tool.setuptools.packages.find]

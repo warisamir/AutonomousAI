@@ -116,6 +116,16 @@ class BudgetLedger:
         with closing(self._connect()) as connection:
             return _total(connection)
 
+    def spend_by_model(self) -> dict[str, tuple[int, int]]:
+        """``{model: (calls, nano_dollars)}`` over the whole ledger."""
+        with closing(self._connect()) as connection:
+            rows = connection.execute(
+                "SELECT model, COUNT(*) AS calls, "
+                "COALESCE(SUM(COALESCE(actual_nano, reserved_nano)), 0) AS total "
+                "FROM llm_spend GROUP BY model ORDER BY total DESC"
+            ).fetchall()
+        return {str(r["model"]): (int(r["calls"]), int(r["total"])) for r in rows}
+
     def remaining_nano(self) -> int:
         return max(0, self._cap_nano - self.spent_nano())
 
@@ -187,6 +197,8 @@ def main(argv: list[str]) -> int:
     spent = nano_to_usd(ledger.spent_nano())
     print(f"LLM spend: ${spent:.4f} of ${settings.llm_budget_usd:.2f}")
     print(f"Remaining: ${nano_to_usd(ledger.remaining_nano()):.4f}")
+    for model, (calls, nano) in ledger.spend_by_model().items():
+        print(f"  {model}: {calls} call(s), ${nano_to_usd(nano):.4f}")
     return 0
 
 

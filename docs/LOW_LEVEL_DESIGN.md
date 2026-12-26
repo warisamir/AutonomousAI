@@ -49,6 +49,14 @@ src/repo_agent/
     dependencies.py         build_dependency_graph(): pure, reads no files.
     context.py              RepositoryContext (index + graph + inventory) built in
                             one walk; find_symbol() exact lookup.
+  retrieval/                Semantic code search (optional "search" extra).
+    embedder.py             Embedder port; StaticEmbedder: local, pinned model.
+    vector_index.py         VectorIndex: 40-line chunks, exact cosine search in memory.
+  llm/
+    guarded_client.py       GuardedClaude: complete() asks once; converse() runs a
+                            bounded tool loop. Both reserve and settle every request.
+    code_tools.py           CodeToolbox: search_code and read_code over the index;
+                            records what was shown so evidence can be checked.
   api/
     app.py                  FastAPI factory: /health, timeline, resume-plan, webhook.
 ```

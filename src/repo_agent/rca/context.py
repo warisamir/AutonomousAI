@@ -23,6 +23,7 @@ from __future__ import annotations
 import math
 import re
 from collections import Counter, defaultdict
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -47,6 +48,8 @@ _DEFINITION = re.compile(
     r"\b(?:class|interface|enum|record|struct|trait|object|def|function|func|fn|type)"
     r"\s+([A-Za-z_][A-Za-z0-9_]{3,})"
 )
+_KEY_BLOCK = re.compile(r"-----(BEGIN|END) [A-Z ]*PRIVATE KEY-----")
+MASKED_LINE = "[REDACTED:private-key]"
 
 
 @dataclass(frozen=True)
@@ -63,6 +66,24 @@ class CodeWindow:
 def identifiers_in(text: str) -> list[str]:
     """Distinct identifiers in order of first appearance."""
     return list(dict.fromkeys(_IDENTIFIER.findall(text)))
+
+
+def mask_key_blocks(lines: list[str]) -> list[str]:
+    """Replace every line of a private-key block, keeping line numbers intact.
+
+    ``redact`` recognises a block by its first line, so a window that opens in
+    the middle of one would show the key. Masking whole files closes that gap.
+    """
+    masked = list(lines)
+    start: int | None = None
+    for number, line in enumerate(lines):
+        for marker in _KEY_BLOCK.finditer(line):
+            if marker.group(1) == "BEGIN":
+                start = number
+            elif start is not None:
+                masked[start : number + 1] = [MASKED_LINE] * (number + 1 - start)
+                start = None
+    return masked
 
 
 class CodeSearch:
@@ -87,7 +108,7 @@ class CodeSearch:
             except OSError:
                 continue
             total += walked.size_bytes
-            lines = text.splitlines()
+            lines = mask_key_blocks(text.splitlines())
             self._lines[walked.rel_path] = lines
             for number, line in enumerate(lines, start=1):
                 for identifier in set(_IDENTIFIER.findall(line)):
@@ -104,14 +125,25 @@ class CodeSearch:
     def has_file(self, path: str) -> bool:
         return path in self._lines
 
+    def files(self) -> Iterator[tuple[str, Sequence[str]]]:
+        """Every indexed file as ``(path, lines)``, in path order."""
+        yield from self._lines.items()
+
     def window(
         self, path: str, centre: int, radius: int, max_chars: int
     ) -> CodeWindow | None:
+        return self.span(path, max(1, centre - radius), centre + radius, max_chars)
+
+    def span(
+        self, path: str, first: int, last: int, max_chars: int
+    ) -> CodeWindow | None:
+        """Lines ``first``..``last`` of an indexed file, or ``None`` if there are none."""
         lines = self._lines.get(path)
-        if lines is None or not lines:
+        if lines is None or first < 1:
             return None
-        first = max(1, centre - radius)
-        last = min(len(lines), centre + radius)
+        last = min(len(lines), last)
+        if last < first:
+            return None
         text = "\n".join(f"{n}: {lines[n - 1]}" for n in range(first, last + 1))
         if len(text) > max_chars:
             text = text[:max_chars]
